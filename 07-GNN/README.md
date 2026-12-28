@@ -1,46 +1,236 @@
-# 07-GNN — Large-Scale Citation Node Classification (GCN vs. GAT)
+# 07 — Graph Neural Networks: Citation Classification on `ogbn-arxiv` (GCN vs. GAT)
 
-End-to-end PyTorch Geometric (`PyG`) graph deep learning project benchmarking **Structure-Blind MLP Baseline → Graph Convolutional Network (GCN) → Over-Smoothing Depth Ablation → Multi-Head Graph Attention Network (GAT)** on **`ogbn-arxiv`**.
+An end-to-end PyTorch Geometric (`PyG`) study quantifying the predictive value of **graph topology and learned edge attention** by benchmarking a **Structure-Blind Feature MLP → Multi-Layer GCN (+ over-smoothing depth ablation) → Multi-Head GAT** on the **`ogbn-arxiv`** citation network.
+Evaluated on **169,343 CS arXiv papers and 1,166,243 directed citations** across 40 subject classes under the official **temporal split** (train ≤2017, val = 2018, test ≥2019), replacing toy Cora benchmarks with modern scale.
+**Headline Result:** *Pending execution — run `walkthrough.ipynb` to populate exact OGB Test/Val Accuracy, Macro F1, GCN over-smoothing depth curves, and GAT attention distributions from `outputs/metrics.json`.*
 
-## Project Overview
+## 1. Dataset Card
 
-- **Goal:** Classify Computer Science arXiv papers into 40 subject categories using both **128-dim text embeddings** and **citation-graph topology** under a realistic **temporal train/val/test split** (train on papers ≤2017, validate on 2018, test on 2019+).
-- **Dataset:** **`ogbn-arxiv`** (`ogb.nodeproppred.PygNodePropPredDataset`) — **169,343 nodes, 1,166,243 directed edges** (converted to undirected for message passing), 128-dim features, 40 classes — the canonical modern successor to Cora.
-- **Primary Metrics:** Official **OGB Evaluator Accuracy** (Val/Test) and **Macro F1**, plus **edge attention distribution inspection** for GAT.
+| Attribute | Details |
+| :--- | :--- |
+| **Name & Source** | `ogbn-arxiv` — Open Graph Benchmark via PyG (`ogb.nodeproppred.PygNodePropPredDataset`) |
+| **Scale & Modality** | **169,343 nodes** (papers), **1,166,243 directed edges** (citations, symmetrized to undirected for message passing), **128-dim word2vec** title/abstract node embeddings |
+| **Target & Split** | 40 Computer Science arXiv subject categories; official **temporal split** (`train ≤2017`, `val = 2018`, `test ≥2019`) preventing future leakage |
+| **Key Challenges** | Heavy-tailed degree distribution (citation hubs vs. isolated papers), severe class imbalance across 40 subfields, transductive message passing at ~170k-node scale, and **over-smoothing** as GCN depth grows |
 
-## Key Concepts Covered
+## 2. Theoretical Foundations
 
-- **Transductive vs. inductive graph learning** and realistic temporal splitting
-- **Message passing neural networks (MPNNs):** aggregate → update paradigm
-- **GCN:** symmetric degree-normalized neighborhood aggregation `D⁻¹/² A D⁻¹/² X W`
-- **Over-smoothing:** empirical depth comparison (`2 vs. 3 vs. 5` GCN layers) showing how excessive message passing washes out node individuality
-- **GAT:** learned multi-head edge attention coefficients `α_ij` weighting informative citations over noisy ones
-- **Scaling notes:** full-batch message passing vs. mini-batch `NeighborLoader` sampling for billion-edge graphs
+### 2.0 Overview
 
-### PyTorch Geometric ↔ Keras/TensorFlow Concept Map
+Standard neural networks assume Euclidean grids (images) or ordered lines (text) with i.i.d. samples. **Graphs** $G = (V, E)$ represent irregular, non-Euclidean relationships where entities depend on their neighbors. Graph Neural Networks follow the **Message Passing Neural Network (MPNN)** paradigm—each node iteratively aggregates transformed neighbor features and updates its representation:
+$$h_i^{(l+1)} = \operatorname{UPDATE}\!\left(h_i^{(l)}, \; \operatorname{AGGREGATE}_{j \in \mathcal{N}(i)}\!\left(\operatorname{MESSAGE}(h_i^{(l)}, h_j^{(l)}, e_{ij})\right)\right)$$
+Because aggregation is symmetric (sum, mean, max, or softmax-weighted), MPNN layers are **permutation-equivariant** with respect to arbitrary node numbering.
 
-| Concept | PyTorch Geometric | TensorFlow/Keras Equivalent |
-| :--- | :--- | :--- |
-| Graph container | `torch_geometric.data.Data(x, edge_index, y)` | Custom adjacency + feature tensors (e.g., Spektral/TF-GNN) |
-| GCN layer | `GCNConv(in_c, out_c)` | Sparse matmul with normalized `A_hat` |
-| GAT layer | `GATConv(in_c, out_c, heads=H)` | Multi-head sparse masked edge attention |
-| Official split evaluation | `ogb.nodeproppred.Evaluator("ogbn-arxiv")` | `tf.keras.metrics.SparseCategoricalAccuracy` |
+### 2.1 Graph Convolutional Network (GCN)
 
-## Repository Layout
+- **How it works:** Motivated by a first-order localized spectral approximation (ChebNet), GCN adds self-loops ($\tilde{A} = A + I$) and applies **symmetric degree normalization**:
+  $$H^{(l+1)} = \sigma\!\left(\tilde{D}^{-1/2} \tilde{A} \tilde{D}^{-1/2} H^{(l)} W^{(l)}\right)$$
+  For each edge $(i, j)$, neighbor $j$'s message is weighted strictly by the fixed structural coefficient $\frac{1}{\sqrt{\tilde{d}_i \tilde{d}_j}}$, preventing high-degree hubs from exploding feature norms.
+- **Advantages:** Simple, fast sparse matrix multiplication; strong baseline on **homophilic** graphs (where connected nodes tend to share labels, like citation networks).
+- **Disadvantages:** Fixed isotropic weights cannot distinguish informative vs. noisy citations; full-batch propagation couples all nodes; susceptible to **over-smoothing** past 3–4 layers.
+- **When to use:** Clean homophilic citation, co-purchase, or knowledge subgraphs requiring fast, strong neighborhood smoothing.
 
-Strictly **notebook-only and self-contained**: `.gitignore`, `requirements.txt`, `README.md`, `walkthrough.ipynb`.
+### 2.2 Graph Attention Network (GAT)
 
-## Quickstart
+- **How it works:** GAT replaces GCN's static degree weights with **dynamic learned edge attention** computed from node features:
+  $$e_{ij} = \operatorname{LeakyReLU}\!\left(a^\top [W h_i \,\|\, W h_j]\right), \qquad \alpha_{ij} = \frac{\exp(e_{ij})}{\sum_{k \in \mathcal{N}(i)} \exp(e_{ik})}$$
+  $$h_i^{(l+1)} = \sigma\!\left(\sum_{j \in \mathcal{N}(i)} \alpha_{ij} W h_j\right)$$
+  Using **$K$ parallel attention heads** (concatenated in hidden layers, averaged in the output layer) stabilizes learning and captures multiple semantic citation relationships simultaneously.
+- **Advantages:** Anisotropically focuses on relevant neighbors while down-weighting noisy cross-topic citations; works cleanly in inductive settings; exposes interpretable edge coefficients $\alpha_{ij}$.
+- **Disadvantages:** Higher memory and compute cost per edge ($O(|E| \cdot K \cdot d)$) than GCN; sensitive to attention dropout and learning rate tuning.
+- **When to use:** Graphs where neighbor importance varies sharply across edges, noisy citation/social links, or when edge-level explainability adds value.
+
+### 2.3 Over-Smoothing, Transductive vs. Inductive Learning & Scaling
+
+- **Over-Smoothing:** After $k$ message-passing layers, a node mixes information across its entire $k$-hop neighborhood. On connected graphs, stacking too many layers collapses every node embedding toward the same stationary subspace, erasing class boundaries and hurting accuracy. **Fixes:** shallow depths (`2–3`), **residual / initial-residual skip connections**, **Jumping Knowledge (JK-Net)** concatenation, `DropEdge`, and `PairNorm`.
+- **Transductive vs. Inductive:** Full-batch `ogbn-arxiv` runs *transductively* (unlabeled validation/test node features and edges participate during propagation, while only training labels enter the loss). **Inductive** tasks (unseen molecules or new users) require neighborhood sampling frameworks like **GraphSAGE** or **Mini-Batch `NeighborLoader`**.
+- **Scaling to Massive Graphs:** When graphs exceed GPU VRAM (e.g., `ogbn-products`, `ogbn-papers100M`), training samples fixed-size $k$-hop subgraphs (`NeighborLoader`), partitions graphs (`ClusterGCN`), or uses random-walk sampling (`GraphSAINT`).
+
+## 3. Pipeline Architecture
+
+```mermaid
+flowchart LR
+    A["ogbn-arxiv (169k nodes, 1.16M edges)"] --> B["EDA: Degree, Classes, Temporal Split"]
+    B --> C["Symmetrize Edges (to_undirected)"]
+    C --> D["GPU Graph Placement (data.x, edge_index)"]
+    D --> E["Baseline: Feature-Only MLP"]
+    D --> F["GCN (3-Layer + BN + Dropout)"]
+    D --> G["GCN Over-Smoothing (Depth 2, 3, 5)"]
+    D --> H["GAT (4-Head + Attn Inspection)"]
+    E --> I["OGB Evaluator, Macro F1 & Export"]
+    F --> I
+    G --> I
+    H --> I
+```
+
+## 4. Inputs & Outputs
+
+| Submodel | Input | Architecture / Key Layers | Output Shape | Loss & Metric |
+| :--- | :--- | :--- | :--- | :--- |
+| **Baseline MLP** | `x: (169343, 128)` *(no edges)* | 3-layer MLP (`128 → 128 → 40`), BN, ReLU, Dropout `0.5` | `(N, 40)` logits | CE on `train_idx`; OGB Acc & Macro F1 |
+| **GCN (3-layer)** | `x`, undirected `edge_index` | 3× `GCNConv(128)` + BN + ReLU + Dropout `0.5` | `(N, 40)` logits | CE on `train_idx`; OGB Acc & Macro F1 |
+| **GCN Depth Ablation** | `x`, undirected `edge_index` | 2-layer vs. 3-layer vs. 5-layer `GCNConv` | `(N, 40)` logits | Test Acc vs. depth (over-smoothing check) |
+| **GAT (4-head)** | `x`, undirected `edge_index` | 2× `GATConv(32×4)` + `BN` + `ELU` + `GATConv(40, h=1)` | `(N, 40)` + `α_ij` | CE on `train_idx`; OGB Acc, F1 & `α` dist |
+
+### Key Design Choices
+
+- **Structure-Blind MLP baseline first:** Directly isolates how many percentage points of accuracy come purely from citation topology vs. paper text embeddings.
+- **Convert directed citations to undirected (`to_undirected`):** Papers both *cite* older foundational work and *get cited by* newer follow-ups; bidirectional message flow lets older and newer papers inform each other cleanly.
+- **Official temporal split + `Evaluator('ogbn-arxiv')`:** Prevents anachronistic leakage (predicting 2016 papers using 2019 citations) and matches published OGB leaderboard metrics identically.
+- **PyTorch 2.6+ safe-loading shim around `PygNodePropPredDataset`:** Prevents `weights_only=True` deserialization crashes across newer Colab runtimes while remaining seamless on PyTorch 2.4.
+- **`BatchNorm1d` + `Dropout(0.5)` + `AdamW`:** Stabilizes variance across nodes with wildly different degrees (from 1 to 10,000+ citations).
+
+## 5. Complexity & Model Assumptions
+
+- **Time & Memory Complexity:** Full-batch message passing costs **$O(|E| \cdot d + |V| \cdot d^2)$** per GCN layer and **$O(|E| \cdot K \cdot d + |V| \cdot d^2)$** per GAT layer (storing per-edge attention weights raises GAT VRAM substantially over GCN).
+- **Parameter Count:** Remarkably compact—`NodeMLP` (~38k), `GCN` (~38k), and `GAT` (~40k parameters)—because weights are shared across all 169,343 nodes!
+- **Inductive Biases:** Strongly assumes **homophily** (papers cite papers in the same or neighboring CS areas) and local neighborhood informativeness within 2–3 hops.
+- **Convergence Notes:** Full-batch training uses 1 giant gradient step per epoch, so `LR=0.01` (GCN/MLP) and `LR=0.005` (GAT) over `100–250` epochs converge smoothly with low wall-clock overhead on GPU.
+
+## 6. Experimental Results & Diagnostic Visualizations
+
+> *Placeholder — `walkthrough.ipynb` has not been executed yet. After running, paste exact values from `outputs/metrics.json` and fill in `### Why Did X Happen?`.*
+
+| Model | Params | Train Time (s) | OGB Val Acc | OGB Test Acc | Test Macro F1 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `baseline_mlp` *(no graph)* | — | — | — | — | — |
+| `gcn_2layer` | — | — | — | — | — |
+| `gcn_3layer` | — | — | — | — | — |
+| `gcn_5layer` | — | — | — | — | — |
+| `gat_4head` | — | — | — | — | — |
+
+### Why Did X Happen?
+
+*To be completed after execution: quantify the accuracy leap from `MLP` → `GCN`/`GAT` due to homophilic citations, check whether `gcn_5layer` drops relative to `gcn_2/3layer` (over-smoothing), and examine how sharply `GAT` skews edge attention weights $\alpha_{ij}$ away from uniform averaging.*
+
+| Plot / Visual | Why We Used It | How to Interpret It | Key Takeaway |
+| :--- | :--- | :--- | :--- |
+| Log–log degree distribution | Verify scale-free hub topology | Straight downward slope = heavy-tailed hubs justifying degree norm | *Pending run* |
+| Sorted 40-class count chart | Inspect subfield imbalance | Steep drop-off explains gap between Accuracy and Macro F1 | *Pending run* |
+| Temporal split bar chart | Confirm realistic forward-in-time evaluation | Train ≤2017, Val 2018, Test ≥2019 (zero leakage) | *Pending run* |
+| Val accuracy curves | Track full-batch convergence across MLP/GCN/GAT | Clear separation above MLP proves graph signal value | *Pending run* |
+| GCN over-smoothing depth plot | Test if deeper message passing degrades accuracy | Peak at 2–3 layers followed by drop confirms over-smoothing | *Pending run* |
+| GAT attention histogram (log) | Check if learned attention differs from uniform weights | Wide tail near `0` and `1` indicates selective neighbor weighting | *Pending run* |
+
+![EDA Diagnostics](./outputs/01_eda.png)
+
+![Evaluation Diagnostics](./outputs/02_eval.png)
+
+## 7. Hyperparameter Guide, Limitations & Production Notes
+
+- **Key Knobs & Trade-Offs:**
+  - *Depth (`2–3` vs. `5+`):* Deep plain GNNs lose node specificity via over-smoothing; add residual/JK connections before going deeper.
+  - *`FAST_MODE=False` (`EPOCHS=250`):* Full-batch updates progress gradually; extra epochs reliably push OGB test accuracy higher.
+  - *GAT Heads (`4–8`) & Attention Dropout (`0.2–0.5`):* More heads smooth attention variance at proportional edge-memory cost.
+- **Limitations & Next Steps:** Current word2vec embeddings are static and ignore rich title/abstract text context. Strong next steps include **residual GCN / GATv2**, **`FLAG` node-feature adversarial augmentation**, **label reuse (`C&S` / Correct & Smooth)**, mini-batch **`NeighborLoader`** scaling, or coupling a fine-tuned language model encoder with GNN message passing.
+
+## 8. Interview / Viva Q&A
+
+### Project-Specific Questions
+
+**Q1: Why is `ogbn-arxiv` a better benchmark than Cora?**
+Cora has only 2,708 nodes with an unrealistic random split; `ogbn-arxiv` has 169k nodes, 1.16M edges, and a chronological split that reflects real-world deployment on future unseen papers.
+
+**Q2: Why do our GNN models have roughly the same ~40k parameters as the simple MLP despite processing 1.16M edges?**
+Just like CNN kernels share weights across pixels, GNNs reuse the same projection matrices $W^{(l)}$ at every node—graph edges determine *routing*, not parameter count.
+
+### General Topic Interview Questions
+
+**Q3: What is the core difference between GCN and GAT?**
+GCN aggregates neighbors using fixed structural weights $\frac{1}{\sqrt{\tilde{d}_i \tilde{d}_j}}$ based solely on node degrees. GAT dynamically computes learned attention coefficients $\alpha_{ij}$ from node features, allowing it to up-weight informative edges and ignore noisy ones.
+
+**Q4: Explain over-smoothing in GNNs and how to prevent it.**
+Each layer averages features across one extra hop. Stacking many layers mixes nearly the entire graph together, collapsing all node embeddings into indistinguishable vectors. Fixes include shallow depths, **residual/initial-residual skip connections**, **JK-Nets**, **DropEdge**, and **PairNorm**.
+
+**Q5: Contrast transductive vs. inductive graph learning.**
+Transductive models see the full fixed graph (including test node features/edges without labels) during training. Inductive models (e.g., GraphSAGE) learn aggregator functions that generalize cleanly to completely unseen nodes and new graphs at inference time.
+
+**Q6: Why add self-loops ($\tilde{A} = A + I$) in GCN?**
+Without self-loops, updating node $i$ aggregates only its *neighbors* and discards node $i$'s own previous features at each layer.
+
+**Q7: How do you train a GNN when a graph has tens of millions of nodes and cannot fit in GPU VRAM?**
+Use mini-batch neighborhood sampling (`NeighborLoader` / GraphSAGE), subgraph clustering (`ClusterGCN`), or random-walk partitioning (`GraphSAINT`) to propagate over bounded $k$-hop batches.
+
+## 9. Key Terms & Concepts
+
+<table>
+  <thead>
+    <tr>
+      <th>Concept</th>
+      <th>Subtype / Variant</th>
+      <th>Core Idea</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td rowspan="2">Learning Regimes</td>
+      <td>Transductive</td>
+      <td>Fixed graph seen at training time (only train labels exposed to loss).</td>
+    </tr>
+    <tr>
+      <td>Inductive</td>
+      <td>Generalizes to unseen nodes or brand-new graphs at inference time.</td>
+    </tr>
+    <tr>
+      <td rowspan="3">MPNN Layers</td>
+      <td>GCN</td>
+      <td>Fixed degree-normalized aggregation <i>D</i><sup>&minus;1/2</sup><i>A&#771;</i><i>D</i><sup>&minus;1/2</sup><i>HW</i>; fast homophilic smoothing.</td>
+    </tr>
+    <tr>
+      <td>GAT (Multi-Head)</td>
+      <td>Dynamic learned edge attention &alpha;<sub><i>ij</i></sub> weighting neighbors selectively.</td>
+    </tr>
+    <tr>
+      <td>GraphSAGE / Sampling</td>
+      <td>Fixed-size neighbor sampling enabling mini-batch training on huge graphs.</td>
+    </tr>
+    <tr>
+      <td rowspan="3">Key Failure Modes &amp; Fixes</td>
+      <td>Over-Smoothing</td>
+      <td>Excess depth collapses node embeddings to nearly identical vectors.</td>
+    </tr>
+    <tr>
+      <td>Residuals / JK-Net</td>
+      <td>Skip connections preserve early local features at greater depths.</td>
+    </tr>
+    <tr>
+      <td>DropEdge / PairNorm</td>
+      <td>Randomly masks edges or rescales pairwise distances to resist collapse.</td>
+    </tr>
+    <tr>
+      <td rowspan="2">Graph Properties</td>
+      <td>Homophily</td>
+      <td>Connected nodes tend to share labels (strong in citation networks).</td>
+    </tr>
+    <tr>
+      <td>Degree Distribution</td>
+      <td>Scale-free power law with massive hub nodes requiring normalization.</td>
+    </tr>
+  </tbody>
+</table>
+
+## 10. Setup & Execution
+
+### Folder Layout (Strictly Notebook-Only)
+
+- `.gitignore`, `requirements.txt`, `README.md`, `walkthrough.ipynb`
+
+### Quickstart
 
 ```bash
 pip install -r requirements.txt
 jupyter lab walkthrough.ipynb
 ```
-In Google Colab, Step 2 auto-installs `torch_geometric` and `ogb`, handles PyTorch 2.6+ safe-loading compatibility for OGB checkpoints, and selects CUDA automatically.
+In Google Colab, Step 2 installs `torch_geometric` and `ogb`, enables PyTorch 2.6+ safe-loading compatibility for OGB checkpoints, and selects CUDA automatically.
 
-## Expected Outputs (after running)
+### PyTorch Geometric ↔ TensorFlow/Keras Quick Reference
 
-- `outputs/01_eda.png` — log-log node degree distribution, class imbalance across 40 arXiv CS areas & temporal split counts
-- `outputs/02_eval.png` — validation accuracy curves, **MLP vs. GCN vs. GAT benchmark**, GCN over-smoothing depth curve & GAT attention-weight histogram
-- `outputs/metrics.json` — official OGB Test/Val accuracy and Macro F1 for every model
-- `models/best_gnn.pt` — checkpoint of the best-performing GNN
+| Concept | PyTorch Geometric | TensorFlow / Keras Equivalent |
+| :--- | :--- | :--- |
+| Graph object | `Data(x, edge_index, y)` | Sparse adjacency + feature tensors |
+| GCN / GAT layer | `GCNConv` / `GATConv` | Custom sparse message-passing layers |
+| Official benchmark eval | `Evaluator("ogbn-arxiv")` | `SparseCategoricalAccuracy` |
+
+### Runtime Outputs
+
+- `outputs/01_eda.png`, `outputs/02_eval.png`, `outputs/metrics.json`, `models/best_gnn.pt`
