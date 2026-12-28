@@ -20,7 +20,9 @@ Evaluated on **EuroSAT** (**27,000 Sentinel-2 RGB satellite images, 64×64, 10 b
 Inspired by local receptive fields in the biological **visual cortex**, Convolutional Neural Networks exploit two strong geometric priors: **locality** (nearby pixels correlate strongly) and **translation equivariance** (the same edge or texture detector applies everywhere). Rather than connecting every pixel to every hidden unit, small shared kernels $K \in \mathbb{R}^{C_{\text{out}} \times C_{\text{in}} \times k \times k}$ slide across feature maps, drastically cutting parameter counts while building hierarchical representations: edges → textures → motifs → global land-cover patterns.
 
 For an input of size $H_{\text{in}}$, kernel $k$, padding $p$, and stride $s$, output spatial resolution is:
+
 $$H_{\text{out}} = \left\lfloor \frac{H_{\text{in}} + 2p - k}{s} \right\rfloor + 1$$
+
 Activation memory—not just weight count—often dominates GPU VRAM in early high-resolution layers.
 
 ### 2.1 Convolution & Pooling Layers
@@ -44,7 +46,9 @@ Activation memory—not just weight count—often dominates GPU VRAM in early hi
 ### 2.3 ResNet, Xception & SENet
 
 - **How it works:** Deep *plain* networks suffer the **degradation problem** (higher *training* error with added depth) caused by optimization difficulty. **ResNet** adds identity skip connections so blocks learn a residual correction $y = F(x) + x$. During backpropagation:
+
   $$\frac{\partial \mathcal{L}}{\partial x} = \frac{\partial \mathcal{L}}{\partial y} \left( \frac{\partial F}{\partial x} + 1 \right)$$
+
   The **$+1$** term creates an unimpeded gradient highway to early layers. Deeper variants (**ResNet-50/101/152**) replace two `3×3` convs with **Bottleneck blocks** (`1×1` reduce → `3×3` → `1×1` expand). **Xception** replaces standard convs with **depthwise separable convolutions** (spatial per-channel conv + pointwise `1×1` mixing), cutting FLOPs sharply. **SENet** (Squeeze-and-Excitation) adds lightweight channel attention via global pooling → bottleneck MLP → sigmoid rescaling.
 - **Advantages:** Trains dozens to hundreds of layers reliably; high accuracy-per-FLOP; strong transferable features across vision tasks.
 - **Disadvantages:** More architectural boilerplate than plain sequential stacks; full ResNets still need regularization and augmentation on small datasets.
@@ -58,7 +62,9 @@ Activation memory—not just weight count—often dominates GPU VRAM in early hi
   - *Object Detection (**YOLO**, Faster R-CNN):* Predicts class probabilities and box coordinates directly on spatial grids (**FCN** converts dense heads into `1×1` convolutions for arbitrary input sizes).
   - *Semantic Segmentation (U-Net / FCN):* Encoder–decoder upsampling with skip connections restores crisp per-pixel class labels.
 - **Grad-CAM:** Global-average-pools target-class gradients at the final conv layer to weight forward feature maps:
-  $$\alpha_k^c = \frac{1}{HW} \sum_{i,j} \frac{\partial Y^c}{\partial A_{i,j}^k}, \qquad L_{\text{Grad-CAM}}^c = \operatorname{ReLU}\!\left(\sum_k \alpha_k^c A^k\right)$$
+
+  $$\alpha_k^c = \frac{1}{HW} \sum_{i,j} \frac{\partial Y^c}{\partial A_{i,j}^k}, \qquad L_{\text{Grad-CAM}}^c = \mathrm{ReLU}\!\left(\sum_k \alpha_k^c A^k\right)$$
+
   producing a spatial saliency overlay showing *where* the network looked.
 
 ## 3. Pipeline Architecture
@@ -168,7 +174,7 @@ Basic blocks (ResNet-18/34) stack two `3×3` convs. Bottleneck blocks (ResNet-50
 It is the region of the input image affecting a given neuron. It grows linearly with kernel size and depth, and exponentially with stride, pooling, or dilated (atrous) convolutions.
 
 **Q7: How does Grad-CAM produce a class-specific heatmap?**
-It backpropagates the target class logit to the final conv layer, globally average-pools those spatial gradients into channel weights $\alpha_k^c$, computes $\operatorname{ReLU}(\sum_k \alpha_k^c A^k)$, and upsamples to input size.
+It backpropagates the target class logit to the final conv layer, globally average-pools those spatial gradients into channel weights $\alpha_k^c$, computes $\mathrm{ReLU}(\sum_k \alpha_k^c A^k)$, and upsamples to input size.
 
 ## 9. Key Terms & Concepts
 

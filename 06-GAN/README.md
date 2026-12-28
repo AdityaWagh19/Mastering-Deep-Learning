@@ -18,7 +18,9 @@ Powered by **Monet2Photo** (**1,193 Monet paintings & 7,038 natural landscape ph
 ### 2.0 Overview
 
 Generative Adversarial Networks frame distribution learning as a **two-player zero-sum minimax game** between a **Generator $G$** (mapping noise $z \sim p_z$ or source domain $x$ to synthetic samples) and a **Discriminator $D$** (distinguishing real data from fakes):
+
 $$\min_G \max_D \; V(D, G) = \mathbb{E}_{x \sim p_{\text{data}}}[\log D(x)] + \mathbb{E}_{z \sim p_z}[\log(1 - D(G(z)))]$$
+
 At global optimality, $D^*(x) = \frac{p_{\text{data}}(x)}{p_{\text{data}}(x) + p_g(x)}$ and the generator implicitly minimizes the **Jensen–Shannon (JS) divergence** between $p_g$ and $p_{\text{data}}$—without ever needing an explicit pixel-wise reconstruction loss.
 
 ### 2.1 Training Difficulties, Mode Collapse & WGAN
@@ -46,8 +48,11 @@ At global optimality, $D^*(x) = \frac{p_{\text{data}}(x)}{p_{\text{data}}(x) + p
 ### 2.3 CycleGAN (Unpaired Image-to-Image Translation)
 
 - **How it works:** When paired examples $(a_i, b_i)$ do not exist, CycleGAN trains **two generators** ($G_{A\to B}$, $G_{B\to A}$) and **two PatchGAN discriminators** ($D_A$, $D_B$) using **LSGAN (MSE)** adversarial loss plus two structural constraints:
+
   $$\mathcal{L}_{\text{cyc}} = \mathbb{E}_a[\lVert G_{B\to A}(G_{A\to B}(a)) - a \rVert_1] + \mathbb{E}_b[\lVert G_{A\to B}(G_{B\to A}(b)) - b \rVert_1]$$
+
   $$\mathcal{L}_{\text{id}} = \mathbb{E}_a[\lVert G_{B\to A}(a) - a \rVert_1] + \mathbb{E}_b[\lVert G_{A\to B}(b) - b \rVert_1]$$
+
   **Cycle-consistency ($\lambda_{\text{cyc}}=10$)** prevents mapping all photos to one arbitrary Monet painting; **identity loss ($\lambda_{\text{id}}=5$)** preserves color/tone composition; **InstanceNorm2d** normalizes style per image; **PatchGAN** scores overlapping local `N×N` patches (capturing painterly brushwork); and a **Replay Buffer (size 50)** stabilizes $D$ against oscillating generator updates.
 - **Advantages:** Translates styles and textures with zero paired supervision.
 - **Disadvantages:** Trains 4 networks simultaneously; excels at texture/color changes (Photo ↔ Monet, Horse ↔ Zebra) but struggles with large geometric/shape transformations.

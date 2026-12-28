@@ -22,7 +22,9 @@ Recurrent seq2seq models compress an entire source sentence into a single fixed-
 ### 2.1 Scaled Dot-Product & Multi-Head Attention
 
 - **How it works:** Each token representation is linearly projected into **Query ($Q$)**, **Key ($K$)**, and **Value ($V$)** vectors. Compatibility scores are scaled by $\frac{1}{\sqrt{d_k}}$ to prevent large dot products from pushing `softmax` into tiny-gradient saturation:
-  $$\operatorname{Attention}(Q, K, V) = \operatorname{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M\right) V$$
+
+  $$\mathrm{Attention}(Q, K, V) = \mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M\right) V$$
+
   where $M$ holds $-\infty$ (`-1e9`) on masked positions (padding or future tokens). **Multi-Head Attention (MHA)** splits $d_{\text{model}}$ into $h$ parallel subspaces ($d_k = d_{\text{model}} / h$) so different heads simultaneously track syntax, coreference, and positional alignment before concatenating and projecting via $W_O$.
 - **Advantages:** Direct $O(1)$ dependency path between distant tokens; full training-time parallelism; interpretable alignment weights.
 - **Disadvantages:** Quadratic $O(T^2 \cdot d)$ time and memory complexity in sequence length $T$; attention matrices grow rapidly on long documents.
@@ -31,7 +33,9 @@ Recurrent seq2seq models compress an entire source sentence into a single fixed-
 ### 2.2 Positional Encoding
 
 - **How it works:** Self-attention is **permutation-invariant**—shuffling tokens produces identical outputs without order information. The original Transformer adds fixed sinusoidal vectors to embeddings:
+
   $$PE_{(\text{pos}, 2i)} = \sin\!\left(\frac{\text{pos}}{10000^{2i/d_{\text{model}}}}\right), \qquad PE_{(\text{pos}, 2i+1)} = \cos\!\left(\frac{\text{pos}}{10000^{2i/d_{\text{model}}}}\right)$$
+
   Because trigonometric shifts compose linearly, relative offsets $PE_{\text{pos}+k}$ can be expressed as linear transformations of $PE_{\text{pos}}$. Modern LLMs frequently adopt learned embeddings or **RoPE (Rotary Position Embeddings)** to rotate $Q$ and $K$ directly by relative phase.
 - **Advantages:** Zero learnable parameters (sinusoidal), deterministic, and smooth relative-distance geometry.
 - **Disadvantages:** Extrapolation well beyond trained context lengths degrades without relative/rotary schemes (RoPE / ALiBi).

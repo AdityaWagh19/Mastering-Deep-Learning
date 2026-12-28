@@ -22,7 +22,9 @@ A feedforward neural network (Multilayer Perceptron) composes alternating affine
 ### 2.1 Perceptron, MLP & Backpropagation
 
 - **How it works:** A single perceptron computes $\hat{y} = \phi(w^\top x + b)$ and can only separate linearly separable patterns (failing XOR). Stacking layers gives $z^{(l)} = W^{(l)} a^{(l-1)} + b^{(l)}$ and $a^{(l)} = \phi(z^{(l)})$. Backpropagation applies the chain rule from the output loss $\mathcal{L}$ backward:
+
   $$\delta^{(l)} = \left((W^{(l+1)})^\top \delta^{(l+1)}\right) \odot \phi'(z^{(l)}), \qquad \frac{\partial \mathcal{L}}{\partial W^{(l)}} = \delta^{(l)} (a^{(l-1)})^\top$$
+
   For multiclass classification, softmax + cross-entropy yields the clean output error signal $\delta^{(L)} = \hat{p} - y_{\text{one-hot}}$.
 - **Advantages:** Exact analytical gradients in one forward + one backward pass; scales cleanly to millions of parameters via vectorized tensor ops (`loss.backward()` / `torch.autograd.grad`).
 - **Disadvantages:** Non-convex loss landscape with saddle points; sensitive to scaling, initialization, and vanishing/exploding Jacobian products in deep stacks.
@@ -30,7 +32,7 @@ A feedforward neural network (Multilayer Perceptron) composes alternating affine
 
 ### 2.2 Vanishing / Exploding Gradients, Initialization & Activations
 
-- **How it works:** Deep chain-rule products multiply layer Jacobians $\prod_l W^{(l)} \operatorname{diag}(\phi'(z^{(l)}))$. Saturating activations (`Sigmoid`, max derivative $0.25$; `Tanh`, max $1.0$) shrink gradients exponentially toward zero. **Glorot/Xavier** init sets $\operatorname{Var}(W) = \frac{2}{n_{\text{in}} + n_{\text{out}}}$ (for symmetric saturating activations), while **He/Kaiming** init sets $\operatorname{Var}(W) = \frac{2}{n_{\text{in}}}$ to preserve variance across `ReLU`-family activations (`ReLU`, `LeakyReLU`, `ELU`, `SELU`, `GELU`, `SiLU`). Smooth non-monotonic activations like `GELU` and `SiLU` ($x \cdot \sigma(x)$) avoid dead-neuron zero gradients while keeping gradients well-behaved.
+- **How it works:** Deep chain-rule products multiply layer Jacobians $\prod_l W^{(l)} \mathrm{diag}(\phi'(z^{(l)}))$. Saturating activations (`Sigmoid`, max derivative $0.25$; `Tanh`, max $1.0$) shrink gradients exponentially toward zero. **Glorot/Xavier** init sets $\mathrm{Var}(W) = \frac{2}{n_{\text{in}} + n_{\text{out}}}$ (for symmetric saturating activations), while **He/Kaiming** init sets $\mathrm{Var}(W) = \frac{2}{n_{\text{in}}}$ to preserve variance across `ReLU`-family activations (`ReLU`, `LeakyReLU`, `ELU`, `SELU`, `GELU`, `SiLU`). Smooth non-monotonic activations like `GELU` and `SiLU` ($x \cdot \sigma(x)$) avoid dead-neuron zero gradients while keeping gradients well-behaved.
 - **Advantages:** Eliminates saturation stalls early in training, prevents dying-ReLU collapse, and lets deeper MLPs train with larger learning rates.
 - **Disadvantages:** `ReLU` can suffer permanent neuron death with aggressive learning rates; `GELU`/`SiLU` cost slightly more FLOPs than `ReLU`.
 - **When to use:** Use **Xavier** with `Tanh`/`Sigmoid`, **He** with `ReLU`/`LeakyReLU`/`SiLU`/`GELU`, and pair with **gradient clipping** ($\lVert g \rVert_2 \le \tau$) whenever exploding spikes remain possible.
@@ -38,7 +40,9 @@ A feedforward neural network (Multilayer Perceptron) composes alternating affine
 ### 2.3 Normalization: BatchNorm vs. LayerNorm
 
 - **How it works:** **Batch Normalization (BatchNorm)** standardizes each feature channel across the mini-batch ($m$ samples):
+
   $$\hat{x}_i = \frac{x_i - \mu_B}{\sqrt{\sigma_B^2 + \epsilon}}, \qquad y_i = \gamma \hat{x}_i + \beta$$
+
   updating exponential moving averages of $\mu$ and $\sigma^2$ for inference (`model.eval()`). **Layer Normalization (LayerNorm)** instead normalizes across features *within each single sample*, removing any batch-size dependency and making it identical during training and inference.
 - **Advantages:** Smooths the loss landscape, accelerates convergence, permits higher learning rates, and provides mild regularization (BatchNorm).
 - **Disadvantages:** BatchNorm degrades at tiny batch sizes and requires careful `train()`/`eval()` mode switching; LayerNorm is slightly weaker on convolutional/tabular batches where feature scales differ sharply.
@@ -47,7 +51,9 @@ A feedforward neural network (Multilayer Perceptron) composes alternating affine
 ### 2.4 Optimizers & Learning-Rate Scheduling
 
 - **How it works:** Vanilla SGD updates $\theta_{t+1} = \theta_t - \eta g_t$. **Momentum** accumulates velocity $v_t = \beta v_{t-1} + g_t$ to damp oscillations across ravines, while **Nesterov Accelerated Gradient (NAG)** evaluates the gradient at the lookahead position $\theta_t - \eta \beta v_{t-1}$. Adaptive methods (**AdaGrad**, **RMSProp**) rescale each parameter by the root of accumulated squared gradients. **Adam** combines momentum ($m_t$) and RMSProp ($v_t$) with bias correction; **Nadam** injects Nesterov lookahead into Adam. **AdamW** decouples weight decay from the adaptive gradient statistics:
+
   $$\theta_{t+1} = \theta_t - \eta \left( \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon} + \lambda \theta_t \right)$$
+
   **LR scheduling** (step, exponential, cosine annealing, or 1-cycle) anneals $\eta_t$ smoothly into flatter minima.
 - **Advantages:** Adaptive optimizers converge dramatically faster on heterogeneous features; AdamW ensures uniform weight shrinkage across all parameters regardless of gradient history.
 - **Disadvantages:** Standard Adam couples $L_2$ loss into $\hat{v}_t$ (weakening decay on large-gradient weights) and can generalize slightly worse than tuned SGD+Momentum on vision tasks; Adam maintains $2\times$ parameter state memory.

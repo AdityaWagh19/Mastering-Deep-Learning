@@ -22,8 +22,10 @@ Sequence models process ordered data $x_1, x_2, \dots, x_T$ where order encodes 
 ### 2.1 Vanilla RNN & Unstable Gradients
 
 - **How it works:** A simple recurrent layer computes:
+
   $$h_t = \tanh(W_{xh} x_t + W_{hh} h_{t-1} + b)$$
-  Backpropagating across $k$ steps multiplies gradients repeatedly by $W_{hh}^\top \operatorname{diag}(1 - h_t^2)$. If the spectral radius of $W_{hh}$ is $<1$, gradients shrink exponentially (**vanishing gradients**), causing short-term memory loss; if $>1$, they grow exponentially (**exploding gradients**), producing NaNs.
+
+  Backpropagating across $k$ steps multiplies gradients repeatedly by $W_{hh}^\top \mathrm{diag}(1 - h_t^2)$. If the spectral radius of $W_{hh}$ is $<1$, gradients shrink exponentially (**vanishing gradients**), causing short-term memory loss; if $>1$, they grow exponentially (**exploding gradients**), producing NaNs.
 - **Advantages:** Minimal parameter count and straightforward intuition for temporal recurrence.
 - **Disadvantages:** Struggles to capture dependencies beyond ~10–20 steps; strictly sequential training prevents cross-time parallelization.
 - **When to use:** Short-context diagnostic baselines and illustrating BPTT instability against gated memory cells.
@@ -31,8 +33,11 @@ Sequence models process ordered data $x_1, x_2, \dots, x_T$ where order encodes 
 ### 2.2 LSTM (Long Short-Term Memory)
 
 - **How it works:** LSTM separates short-term hidden state $h_t$ from a dedicated **cell state $c_t$** acting as an additive conveyor belt (Constant Error Carousel):
+
   $$f_t = \sigma(W_f [h_{t-1}, x_t] + b_f), \quad i_t = \sigma(W_i [h_{t-1}, x_t] + b_i), \quad o_t = \sigma(W_o [h_{t-1}, x_t] + b_o)$$
+
   $$\tilde{c}_t = \tanh(W_c [h_{t-1}, x_t] + b_c), \quad c_t = f_t \odot c_{t-1} + i_t \odot \tilde{c}_t, \quad h_t = o_t \odot \tanh(c_t)$$
+
   The **forget gate ($f_t$)**, **input gate ($i_t$)**, and **output gate ($o_t$)** let gradients flow cleanly along $c_t$ without repeated squashing matrix multiplies.
 - **Advantages:** Robust long-range memory retention across dozens to hundreds of steps; fine-grained control over writing, keeping, and exposing state.
 - **Disadvantages:** ~4× the parameters of a vanilla RNN; slower per step than GRU or Conv1D; still sequential across time.
@@ -41,8 +46,11 @@ Sequence models process ordered data $x_1, x_2, \dots, x_T$ where order encodes 
 ### 2.3 GRU (Gated Recurrent Unit)
 
 - **How it works:** GRU merges $c_t$ and $h_t$ into a single state controlled by two gates — **reset ($r_t$)** and **update ($z_t$)**:
+
   $$z_t = \sigma(W_z [h_{t-1}, x_t]), \quad r_t = \sigma(W_r [h_{t-1}, x_t])$$
+
   $$\tilde{h}_t = \tanh(W [r_t \odot h_{t-1}, x_t]), \quad h_t = (1 - z_t) \odot h_{t-1} + z_t \odot \tilde{h}_t$$
+
   When $z_t \approx 0$, the previous hidden state copies forward untouched.
 - **Advantages:** ~25% fewer parameters and faster wall-clock training than LSTM while frequently matching its accuracy on medium-sized datasets.
 - **Disadvantages:** Slightly less expressive memory decoupling than LSTM on very long, multi-scale symbolic sequences.

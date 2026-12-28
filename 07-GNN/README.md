@@ -18,13 +18,17 @@ Evaluated on **169,343 CS arXiv papers and 1,166,243 directed citations** across
 ### 2.0 Overview
 
 Standard neural networks assume Euclidean grids (images) or ordered lines (text) with i.i.d. samples. **Graphs** $G = (V, E)$ represent irregular, non-Euclidean relationships where entities depend on their neighbors. Graph Neural Networks follow the **Message Passing Neural Network (MPNN)** paradigm—each node iteratively aggregates transformed neighbor features and updates its representation:
-$$h_i^{(l+1)} = \operatorname{UPDATE}\!\left(h_i^{(l)}, \; \operatorname{AGGREGATE}_{j \in \mathcal{N}(i)}\!\left(\operatorname{MESSAGE}(h_i^{(l)}, h_j^{(l)}, e_{ij})\right)\right)$$
+
+$$h_i^{(l+1)} = \mathrm{UPDATE}\!\left(h_i^{(l)}, \; \mathrm{AGGREGATE}_{j \in \mathcal{N}(i)}\!\left(\mathrm{MESSAGE}(h_i^{(l)}, h_j^{(l)}, e_{ij})\right)\right)$$
+
 Because aggregation is symmetric (sum, mean, max, or softmax-weighted), MPNN layers are **permutation-equivariant** with respect to arbitrary node numbering.
 
 ### 2.1 Graph Convolutional Network (GCN)
 
 - **How it works:** Motivated by a first-order localized spectral approximation (ChebNet), GCN adds self-loops ($\tilde{A} = A + I$) and applies **symmetric degree normalization**:
+
   $$H^{(l+1)} = \sigma\!\left(\tilde{D}^{-1/2} \tilde{A} \tilde{D}^{-1/2} H^{(l)} W^{(l)}\right)$$
+
   For each edge $(i, j)$, neighbor $j$'s message is weighted strictly by the fixed structural coefficient $\frac{1}{\sqrt{\tilde{d}_i \tilde{d}_j}}$, preventing high-degree hubs from exploding feature norms.
 - **Advantages:** Simple, fast sparse matrix multiplication; strong baseline on **homophilic** graphs (where connected nodes tend to share labels, like citation networks).
 - **Disadvantages:** Fixed isotropic weights cannot distinguish informative vs. noisy citations; full-batch propagation couples all nodes; susceptible to **over-smoothing** past 3–4 layers.
@@ -33,8 +37,11 @@ Because aggregation is symmetric (sum, mean, max, or softmax-weighted), MPNN lay
 ### 2.2 Graph Attention Network (GAT)
 
 - **How it works:** GAT replaces GCN's static degree weights with **dynamic learned edge attention** computed from node features:
-  $$e_{ij} = \operatorname{LeakyReLU}\!\left(a^\top [W h_i \,\|\, W h_j]\right), \qquad \alpha_{ij} = \frac{\exp(e_{ij})}{\sum_{k \in \mathcal{N}(i)} \exp(e_{ik})}$$
+
+  $$e_{ij} = \mathrm{LeakyReLU}\!\left(a^\top [W h_i \,\|\, W h_j]\right), \qquad \alpha_{ij} = \frac{\exp(e_{ij})}{\sum_{k \in \mathcal{N}(i)} \exp(e_{ik})}$$
+
   $$h_i^{(l+1)} = \sigma\!\left(\sum_{j \in \mathcal{N}(i)} \alpha_{ij} W h_j\right)$$
+
   Using **$K$ parallel attention heads** (concatenated in hidden layers, averaged in the output layer) stabilizes learning and captures multiple semantic citation relationships simultaneously.
 - **Advantages:** Anisotropically focuses on relevant neighbors while down-weighting noisy cross-topic citations; works cleanly in inductive settings; exposes interpretable edge coefficients $\alpha_{ij}$.
 - **Disadvantages:** Higher memory and compute cost per edge ($O(|E| \cdot K \cdot d)$) than GCN; sensitive to attention dropout and learning rate tuning.

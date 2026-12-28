@@ -45,10 +45,14 @@ Autoencoders learn compact latent representations $z = f_\phi(x)$ and reconstruc
 
 ### 2.4 Variational Autoencoder (VAE), Reparameterization Trick & ELBO
 
-- **How it works:** A VAE replaces deterministic codes with a probabilistic posterior $q_\phi(z \mid x) = \mathcal{N}(\mu_\phi(x), \operatorname{diag}(\sigma_\phi^2(x)))$ regularized toward a unit Gaussian prior $p(z) = \mathcal{N}(0, I)$. Training maximizes the **Evidence Lower Bound (ELBO)**—equivalently minimizing:
+- **How it works:** A VAE replaces deterministic codes with a probabilistic posterior $q_\phi(z \mid x) = \mathcal{N}(\mu_\phi(x), \mathrm{diag}(\sigma_\phi^2(x)))$ regularized toward a unit Gaussian prior $p(z) = \mathcal{N}(0, I)$. Training maximizes the **Evidence Lower Bound (ELBO)**—equivalently minimizing:
+
   $$\mathcal{L}_{\text{VAE}}(x) = \underbrace{\mathbb{E}_{q_\phi(z|x)}\!\left[-\log p_\theta(x \mid z)\right]}_{\text{Reconstruction (MSE / BCE)}} + \beta \cdot \underbrace{D_{\text{KL}}\!\left(\mathcal{N}(\mu, \sigma^2) \,\|\, \mathcal{N}(0, I)\right)}_{-\frac{1}{2}\sum_j \left(1 + \log\sigma_j^2 - \mu_j^2 - \sigma_j^2\right)}$$
+
   Because direct sampling $z \sim \mathcal{N}(\mu, \sigma^2)$ blocks backpropagation, the **reparameterization trick** moves stochasticity outside the graph:
+
   $$z = \mu + \sigma \odot \epsilon, \qquad \epsilon \sim \mathcal{N}(0, I)$$
+
   enabling exact gradients with respect to $\mu$ and $\log\sigma^2$.
 - **Advantages:** Continuous, hole-free latent space allowing true generative sampling, smooth interpolations, and **semantic attribute arithmetic** ($z_{\text{edit}} = z + \alpha(\bar{z}_{\text{attr}+} - \bar{z}_{\text{attr}-})$).
 - **Disadvantages:** Factorized pixel-wise reconstruction loss averages over plausible modes, producing softer/blurrier samples than GANs or Diffusion models; overly high $\beta$ causes **posterior collapse**.
