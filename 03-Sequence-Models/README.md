@@ -177,6 +177,18 @@ A BiRNN reads future timesteps backward; using it directly inside a live forecas
 **Q7: What is the difference between stateful and stateless RNNs?**
 Stateless RNNs reset the hidden state to zero after every mini-batch. Stateful RNNs carry hidden states forward across ordered contiguous chunks to model dependencies longer than a single truncated window.
 
+**Q8: Why couldn't RNNs and LSTMs scale to frontier LLM sizes on modern GPUs?**
+Each hidden state $h_t$ strictly depends on $h_{t-1}$, forcing sequential execution across $T$ timesteps and preventing GPUs from parallelizing across the sequence dimension during training.
+
+**Q9: What is Truncated BPTT, and why is it used?**
+Unrolling over thousands of timesteps explodes memory and destabilizes gradients. Truncated BPTT splits long streams into fixed chunks of length $k$, backpropagating only $k$ steps while optionally carrying the detached hidden state forward.
+
+**Q10: What fixes exploding gradients vs. vanishing gradients in recurrent models?**
+**Gradient clipping** (`clip_grad_norm_`) caps extreme update norms to cure *exploding* gradients, while **gating mechanisms** (LSTM/GRU) and `LayerNorm` preserve additive error paths to mitigate *vanishing* gradients.
+
+**Q11: Why is `pack_padded_sequence` (or masking) critical for variable-length sequences?**
+Without masking, `<pad>` tokens advance hidden states and distort gradients/loss averages—causing short sequences to decay differently than long ones.
+
 ## 9. Key Terms & Concepts
 
 <table>

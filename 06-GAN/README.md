@@ -165,6 +165,18 @@ Standard JS divergence saturates to a constant when real and generated manifolds
 **Q7: What problem does the Replay Buffer solve in CycleGAN?**
 Updating `D` on a random mix of current and previously generated fakes reduces oscillation and stops `D` from forgetting earlier mistakes the moment `G` shifts strategy.
 
+**Q8: What is the Lipschitz constraint in WGAN / WGAN-GP, and why is it needed?**
+Wasserstein-1 distance estimation requires the critic to be **1-Lipschitz** (bounded gradient norm `≤ 1`). WGAN originally used crude weight clipping; **WGAN-GP** enforces $\lVert \nabla_{\hat{x}} D(\hat{x}) \rVert_2 \approx 1$ smoothly via a gradient penalty.
+
+**Q9: How do you quantitatively evaluate GAN image quality and diversity?**
+Since `loss_D`/`loss_G` don't track visual quality, practitioners use **FID (Fréchet Inception Distance)** or **KID**, comparing the mean and covariance of deep Inception features between real and generated sets (lower = better).
+
+**Q10: Why does CycleGAN need *both* forward (`A→B→A`) and backward (`B→A→B`) cycle losses?**
+One-way consistency leaves the reverse domain unconstrained—so the opposite generator can still collapse multiple inputs into one mode. Enforcing both directions keeps the unpaired mapping approximately bijective.
+
+**Q11: What is TTUR (Two Time-Scale Update Rule)?**
+Using separate learning rates for `D` and `G` (often slightly higher for `D` with careful regularization/spectral norm) helps minimax optimization converge reliably to a stronger equilibrium.
+
 ## 9. Key Terms & Concepts
 
 <table>

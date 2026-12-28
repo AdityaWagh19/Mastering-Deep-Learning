@@ -171,6 +171,18 @@ Training uses **FlashAttention** (exact tiled SRAM computation), while autoregre
 **Q7: Pre-LN vs. Post-LN Transformers — what is the practical difference?**
 Original Post-LN places `LayerNorm` *after* the residual add, making deep stacks sensitive to warmup and gradient spikes. Pre-LN normalizes *before* each sublayer, creating a cleaner identity gradient path and much more stable training.
 
+**Q8: What is a KV-cache, and why is it essential for autoregressive LLM inference?**
+Without caching, generating token $t$ recomputes Keys and Values for all previous tokens (`O(N²)` per step). Storing past `K` and `V` tensors reduces history attention to `O(1)` recompute per generated token—at the cost of VRAM.
+
+**Q9: How do MQA and GQA shrink the KV-cache memory bottleneck?**
+**Multi-Query Attention (MQA)** shares a single `K/V` head across all query heads; **Grouped-Query Attention (GQA)** shares one `K/V` pair per group of query heads, cutting KV memory bandwidth dramatically with minimal quality loss.
+
+**Q10: How does RoPE (Rotary Position Embedding) differ from absolute positional encoding?**
+Instead of adding fixed vectors to embeddings, **RoPE** rotates `Q` and `K` pairs in 2D by angles proportional to token index—so their dot product depends naturally on **relative distance** $(m - n)$ and extrapolates better to longer contexts.
+
+**Q11: Is FlashAttention an approximation, or exact attention?**
+**Exact.** FlashAttention produces the exact same mathematical output as standard softmax attention, avoiding `O(N²)` HBM memory traffic via IO-aware GPU SRAM tiling and online softmax recomputation.
+
 ## 9. Key Terms & Concepts
 
 <table>

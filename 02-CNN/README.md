@@ -179,6 +179,18 @@ It is the region of the input image affecting a given neuron. It grows linearly 
 **Q7: How does Grad-CAM produce a class-specific heatmap?**
 It backpropagates the target class logit to the final conv layer, globally average-pools those spatial gradients into channel weights $\alpha_k^c$, computes $\mathrm{ReLU}(\sum_k \alpha_k^c A^k)$, and upsamples to input size.
 
+**Q8: Max Pooling vs. Average / Global Average Pooling — when is each used?**
+`MaxPool` preserves sharp, dominant features (edges, corners) and adds local shift invariance; `AvgPool` smooths responses. `GlobalAveragePooling` collapses each `H×W` map into 1 scalar, cutting heavy dense-head parameters in modern CNNs.
+
+**Q9: Why does BatchNorm struggle at very small batch sizes, and what replaces it?**
+With batch sizes of `1–4`, mini-batch mean and variance become noisy approximations of the true distribution, destabilizing training. Use `GroupNorm` or `LayerNorm` in small-batch object detection and segmentation pipelines.
+
+**Q10: Where should BatchNorm sit relative to Convolution and ReLU?**
+Historically BN goes right after `Conv` and before `ReLU` so activations are normalized prior to non-linear clipping; in ResNet variants, pre-activation blocks (`BN → ReLU → Conv`) can further clean up residual gradient flow.
+
+**Q11: How do you compute receptive field growth across stacked layers?**
+Using $RF_{\text{curr}} = RF_{\text{prev}} + (K - 1) \prod_{i < \text{curr}} S_i$: kernel size adds linearly, while cumulative stride multiplies growth exponentially—allowing deep `3×3` stacks to cover global context efficiently.
+
 ## 9. Key Terms & Concepts
 
 <table>

@@ -164,6 +164,18 @@ When both encoder and decoder are linear, inputs are zero-centered, and loss is 
 **Q7: Why are VAE reconstructions typically blurrier than GAN images?**
 Pixel-wise MSE/BCE averages across multiple plausible high-frequency outputs when uncertainty exists, while adversarial discriminators reward committing sharply to a single realistic mode.
 
+**Q8: Can a vanilla (deterministic) Autoencoder be used as a generative model?**
+Not reliably—its latent space is unregularized and full of empty "holes," so random latent samples decode into distorted artifacts. A **VAE** enforces a smooth prior $\mathcal{N}(0, I)$ so arbitrary samples decode cleanly.
+
+**Q9: What is posterior collapse in a VAE, and how do you fix it?**
+When KL weight $\beta$ is too strong (or the decoder is overly powerful), the encoder collapses $q(z|x) \to \mathcal{N}(0, I)$ (`KL ≈ 0`) and the decoder ignores `z`. Fix with **KL annealing** (gradual warmup), lower `β`, or **free bits**.
+
+**Q10: How do Denoising Autoencoders intuitively prevent identity memorization?**
+By corrupting inputs with noise or masks and scoring against the *clean* target, the model cannot just copy pixels—it learns a vector field projecting corrupted off-manifold inputs back onto the true data manifold.
+
+**Q11: How can an *overcomplete* autoencoder ($d > D$) still learn useful features?**
+By adding a **sparsity penalty** (L1 activity or KL target sparsity $\rho \ll 1$) or noise corruption, preventing identity copying and producing interpretable dictionary-like hidden features.
+
 ## 9. Key Terms & Concepts
 
 <table>

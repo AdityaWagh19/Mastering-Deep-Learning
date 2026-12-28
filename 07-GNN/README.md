@@ -161,6 +161,18 @@ Without self-loops, updating node $i$ aggregates only its *neighbors* and discar
 **Q7: How do you train a GNN when a graph has tens of millions of nodes and cannot fit in GPU VRAM?**
 Use mini-batch neighborhood sampling (`NeighborLoader` / GraphSAGE), subgraph clustering (`ClusterGCN`), or random-walk partitioning (`GraphSAINT`) to propagate over bounded $k$-hop batches.
 
+**Q8: What is the difference between Spectral and Spatial GNNs?**
+**Spectral GNNs** define convolutions via the eigendecomposition of the graph Laplacian (Fourier basis, tied to one fixed graph). **Spatial GNNs** aggregate directly over local neighborhoods (message passing), scaling to massive and inductive graphs.
+
+**Q9: Why do standard CNNs fail on graph data?**
+Graphs are non-Euclidean: nodes have arbitrary counts, no canonical ordering, and variable neighbor degrees—breaking CNNs' fixed-grid kernels. GNNs use **permutation-equivariant** symmetric aggregation (`sum`, `mean`, `max`, `softmax`).
+
+**Q10: How does residual / initial-residual connection (`GCNII` / `JK-Net`) fight over-smoothing?**
+Mixing the input features $H^{(0)}$ or earlier layer outputs back into deep layers preserves local node individuality even at `8–64` hops—preventing all embeddings from collapsing toward one constant vector.
+
+**Q11: Why is edge/label leakage a subtle pitfall in graph benchmarks?**
+Random node splits let test papers share edges directly with future/adjacent citations that wouldn't exist in production; **temporal splits** (like `ogbn-arxiv`) and masking test labels strictly out of message features avoid inflated scores.
+
 ## 9. Key Terms & Concepts
 
 <table>

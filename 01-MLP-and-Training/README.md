@@ -196,6 +196,18 @@ During training, surviving activations (fraction $1-p$) are scaled by $\frac{1}{
 **Q8: How does BatchNorm differ between training and inference?**
 Training normalizes using the current mini-batch's mean/variance and updates exponential moving averages. Inference freezes and uses those accumulated running statistics so single-sample predictions remain deterministic; forgetting `model.eval()` causes erratic test predictions.
 
+**Q9: What is the "Dying ReLU" problem, and how do LeakyReLU and GELU fix it?**
+If a neuron's weights shift so its pre-activation is always negative, `ReLU` outputs `0` with gradient `0` and stops updating permanently. `LeakyReLU` retains a small negative slope (e.g., `0.01x`), and `GELU` uses smooth probabilistic gating so gradients never hard-die.
+
+**Q10: When might SGD + Momentum generalize better than Adam?**
+`Adam` converges faster on heterogeneous features and Transformers, whereas tuned `SGD + Momentum` with cosine decay often lands in flatter minima on vision tasks—yielding slightly higher test generalization.
+
+**Q11: Why does L1 regularization produce sparsity while L2 produces small distributed weights?**
+L1 adds a constant-slope penalty $\lambda |w|$ pushing tiny weights all the way to `0` (implicit feature selection), whereas L2's gradient $2\lambda w$ shrinks proportionally as weights near `0` without exact zeroing.
+
+**Q12: What is the difference between a parameter and a hyperparameter?**
+Parameters (weights, biases) are learned automatically via backpropagation; hyperparameters (depth, width, learning rate, dropout, batch size) govern the architecture and optimization and are tuned via validation.
+
 ## 9. Key Terms & Concepts
 
 <table>
