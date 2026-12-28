@@ -1,0 +1,21 @@
+{
+  "dataset": "Multi30k EN-DE (bentrevett/multi30k)",
+  "fast_mode": true,
+  "n_eval_bleu": 200,
+  "seed": 42,
+  "device": "cuda",
+  "models": {
+    "bigru_no_attn": {
+      "final_val_ppl": 19.545,
+      "bleu": 6.4
+    },
+    "transformer_greedy": {
+      "best_val_ppl": 7.821,
+      "bleu": 18.33
+    },
+    "transformer_beam3": {
+      "best_val_ppl": 7.821,
+      "bleu": 22.73
+    }
+  }
+}

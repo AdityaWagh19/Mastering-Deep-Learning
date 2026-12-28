@@ -2,7 +2,7 @@
 
 A complete from-scratch PyTorch implementation of the **Encoder–Decoder Transformer** (*Attention Is All You Need*)—building **scaled dot-product attention, multi-head self-attention, causal masking, cross-attention, sinusoidal positional encoding, Noam warmup scheduling, label smoothing, and greedy vs. beam search decoding**—benchmarked directly against a **non-attention BiGRU Seq2Seq baseline**.
 Trained on **Multi30k (EN–DE)** (**31,014 parallel caption pairs**: `29,000 train / 1,014 val / 1,000 test`) using a pure-Python tokenizer with zero legacy `torchtext` dependencies.
-**Headline Result:** *Pending execution — run `walkthrough.ipynb` to populate exact Validation Perplexity, Corpus BLEU (`sacrebleu`), and cross-attention alignment heatmaps from `outputs/metrics.json`.*
+**Headline Result:** **22.73 Test Corpus BLEU | 7.821 Val Perplexity** (`transformer_beam3`, 200 Multi30k test pairs, 10 epochs, CUDA) — **+16.33 BLEU** over the non-attention BiGRU baseline (`6.40 BLEU / 19.545 PPL`) and **+4.40 BLEU** over greedy decoding (`18.33`).
 
 ## 1. Dataset Card
 
@@ -103,26 +103,33 @@ flowchart LR
 
 ## 6. Experimental Results & Diagnostic Visualizations
 
-> *Placeholder — `walkthrough.ipynb` has not been executed yet. After running, paste exact values from `outputs/metrics.json` and fill in `### Why Did X Happen?`.*
+Executed locally on **NVIDIA GeForce GTX 1650 (CUDA 12.1)** with `FAST_MODE = True` (`EPOCHS = 10`, `BATCH_SIZE = 128`, `D_MODEL = 256`, `N_HEADS = 8`, `NUM_LAYERS = 3`, `D_FF = 512`, `SEED = 42`). Causal mask and attention shape unit assertions passed before training, and `detokenize()` restored clean punctuation prior to `sacrebleu` scoring (`n_eval_bleu = 200`).
 
 | Model / Decoding | Val Perplexity | Test Corpus BLEU | Notes |
 | :--- | :---: | :---: | :--- |
-| `bigru_no_attn` (greedy) | — | — | Fixed-vector bottleneck baseline |
-| `transformer_greedy` | — | — | From-scratch Pre-LN Transformer |
-| `transformer_beam3` | — | — | Length-normalized beam search (`k=3`) |
+| `bigru_no_attn` (greedy) | 19.545 | 6.40 | Fixed-vector bottleneck baseline (no attention) |
+| `transformer_greedy` | **7.821** | 18.33 | From-scratch Pre-LN Transformer (`argmax`) |
+| **`transformer_beam3`** | **7.821** | **22.73** | Length-normalized beam search (`k=3`, `α=0.7`) |
+
+**Sample Test Translation (`transformer_beam3`):**
+- `EN:` *"A man in an orange hat starring at something."*
+- `REF:` *"Ein Mann mit einem orangefarbenen Hut, der etwas anstarrt."*
+- `TX:` *"ein mann mit einem orangefarbenen hut starrt auf etwas an."*
 
 ### Why Did X Happen?
 
-*To be completed after execution: contrast Transformer vs. BiGRU perplexity curves, quantify BLEU gain from beam search over greedy decoding, and inspect whether cross-attention heatmaps cleanly align English nouns/verbs with reordered German positions.*
+- **Why did the Transformer cut validation perplexity by more than half (`19.545 → 7.821`) and nearly triple greedy BLEU (`6.40 → 18.33`)?** Without attention, `BiGRU` must squeeze the entire English sentence into one fixed vector before generating a single German word—losing nouns and reordering cues on longer captions. Cross-attention lets the decoder query the exact relevant source tokens at every output step.
+- **Why did `beam=3` jump another `+4.40` BLEU (`18.33 → 22.73`) at the same perplexity?** Greedy `argmax` commits irrevocably to locally likely words (causing drift on verb-final German clauses), while length-normalized beam search keeps multiple hypotheses alive until the full clause resolves.
+- **Why did *"A girl in karate uniform breaking a stick..."* repeat *"stock"* in the sample output?** Classic **exposure bias** and word-level `<unk>` scarcity (`MIN_FREQ = 2`) over a 10-epoch run—subword BPE tokenization, longer training (`FAST_MODE = False`), or mild repetition penalty eliminates this loop.
 
 | Plot / Visual | Why We Used It | How to Interpret It | Key Takeaway |
 | :--- | :--- | :--- | :--- |
-| EN vs. DE length histogram | Pick `MAX_LEN` without excessive truncation or padding | Confirm 95th percentile fits well below `MAX_LEN=40` | *Pending run* |
-| EN vs. DE length scatter | Check alignment proportionality between languages | Tight diagonal spread confirms clean parallel captions | *Pending run* |
-| Top 15 EN token bar chart | Inspect Zipfian frequency & stopword dominance | Guides `MIN_FREQ=2` cutoff to balance vocab vs. `<unk>` | *Pending run* |
-| Validation perplexity curves | Track token-level cross-entropy improvement | Lower PPL = sharper next-token distribution | *Pending run* |
-| Corpus BLEU bar chart | Compare end-to-end translation quality directly | Higher BLEU reflects stronger n-gram overlap & reordering | *Pending run* |
-| Cross-attention heatmap | Verify learned token-to-token alignment | Bright near-diagonal / reordered blocks prove true cross-attention | *Pending run* |
+| EN vs. DE length histogram | Pick `MAX_LEN` without excessive truncation or padding | Confirm 95th percentile fits well below `MAX_LEN=40` | Almost all captions span 6–25 tokens, fitting cleanly under `MAX_LEN=40` with minimal truncation |
+| EN vs. DE length scatter | Check alignment proportionality between languages | Tight diagonal spread confirms clean parallel captions | Tight positive correlation along the `y = x` diagonal confirms clean parallel pairs |
+| Top 15 EN token bar chart | Inspect Zipfian frequency & stopword dominance | Guides `MIN_FREQ=2` cutoff to balance vocab vs. `<unk>` | Visual-caption staples (`a`, `.`, `in`, `the`, `man`, `woman`, `two`) dominate the corpus |
+| Validation perplexity curves | Track token-level cross-entropy improvement | Lower PPL = sharper next-token distribution | Transformer drops steeply to `15.9` by Epoch 2 and finishes at `7.82` vs. BiGRU plateauing near `19.55` |
+| Corpus BLEU bar chart | Compare end-to-end translation quality directly | Higher BLEU reflects stronger n-gram overlap & reordering | Massive step-ups: `6.4` (BiGRU) → `18.3` (Transformer greedy) → `22.7` (Transformer beam=3) |
+| Cross-attention heatmap | Verify learned token-to-token alignment | Bright near-diagonal / reordered blocks prove true cross-attention | Crisp semantic locks: `mann → man`, `orangefarbenen → orange`, `hut → hat` (bright yellow peak), `etwas → something` |
 
 ![EDA Diagnostics](./outputs/01_eda.png)
 
