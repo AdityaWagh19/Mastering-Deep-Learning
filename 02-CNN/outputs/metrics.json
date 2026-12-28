@@ -1,0 +1,45 @@
+{
+  "dataset": "EuroSAT (blanchon/EuroSAT_RGB)",
+  "fast_mode": true,
+  "max_samples": 10000,
+  "seed": 42,
+  "device": "cuda",
+  "best_model": "resnet18_pretrained",
+  "models": {
+    "baseline_cnn": {
+      "params": 5418,
+      "train_sec": 23.41,
+      "acc": 0.6406666666666667,
+      "macro_f1": 0.6200309230917869,
+      "loss": 1.0484338766733805
+    },
+    "lenet5": {
+      "params": 62006,
+      "train_sec": 23.08,
+      "acc": 0.628,
+      "macro_f1": 0.6161397250981389,
+      "loss": 1.052017834663391
+    },
+    "vgg_mini": {
+      "params": 1945450,
+      "train_sec": 55.39,
+      "acc": 0.8273333333333334,
+      "macro_f1": 0.8185038730091504,
+      "loss": 0.4826955709457397
+    },
+    "resnet34_scratch": {
+      "params": 21282122,
+      "train_sec": 131.26,
+      "acc": 0.822,
+      "macro_f1": 0.8131585714199382,
+      "loss": 0.4801869266827901
+    },
+    "resnet18_pretrained": {
+      "params": 11181642,
+      "train_sec": 52.35,
+      "acc": 0.968,
+      "macro_f1": 0.9672289407314334,
+      "loss": 0.09364011780420939
+    }
+  }
+}

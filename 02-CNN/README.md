@@ -2,7 +2,7 @@
 
 An end-to-end PyTorch computer vision study tracing the architectural evolution of Convolutional Neural Networks—from a **compact 2-block baseline → LeNet-5 → VGG-style CNN → ResNet-34 (from scratch) → Pretrained ResNet-18 fine-tuning**—with **Grad-CAM** interpretability overlays.
 Evaluated on **EuroSAT** (**27,000 Sentinel-2 RGB satellite images, 64×64, 10 balanced land-cover classes**) using rotation/flip augmentations natural to nadir remote sensing.
-**Headline Result:** *Pending execution — run `walkthrough.ipynb` to populate exact Test Accuracy, Macro F1, parameter counts, and Grad-CAM visuals from `outputs/metrics.json`.*
+**Headline Result:** **96.80% Test Accuracy | 0.9672 Macro F1** (`resnet18_pretrained`, `52.35s` on GTX 1650, `FAST_MODE` 10k stratified split) — **+34.0 points** over `lenet5` (`62.80%`) and **+14.1 points** over `vgg_mini` (`82.73%`).
 
 ## 1. Dataset Card
 
@@ -114,27 +114,30 @@ flowchart LR
 
 ## 6. Experimental Results & Diagnostic Visualizations
 
-> *Placeholder — `walkthrough.ipynb` has not been executed yet. After running, populate exact values from `outputs/metrics.json` and fill in `### Why Did X Happen?`.*
+Executed locally on **NVIDIA GeForce GTX 1650 (CUDA 12.1, pure `fp32`)** with `FAST_MODE = True` (stratified 10,000-image split: `7,000 train / 1,500 val / 1,500 test`, `BATCH_SIZE = 64`, `EPOCHS = 6`, `SEED = 42`). Note: data loaded via Hugging Face `blanchon/EuroSAT_RGB` (`madm.dfki.de` timed out), and `ResNet-34` used a `stride=2` stem for 4 GB VRAM efficiency.
 
-| Model | Params | Train Time (s) | Test Accuracy | Test Macro F1 |
-| :--- | :---: | :---: | :---: | :---: |
-| `baseline_cnn` | — | — | — | — |
-| `lenet5` | — | — | — | — |
-| `vgg_mini` | — | — | — | — |
-| `resnet34_scratch` | — | — | — | — |
-| `resnet18_pretrained` | — | — | — | — |
+| Model | Params | Train Time (s) | Test Accuracy | Test Macro F1 | Test Loss |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `baseline_cnn` | 5,418 | 23.41 | 0.6407 | 0.6200 | 1.0484 |
+| `lenet5` | 62,006 | 23.08 | 0.6280 | 0.6161 | 1.0520 |
+| `vgg_mini` | 1,945,450 | 55.39 | 0.8273 | 0.8185 | 0.4827 |
+| `resnet34_scratch` | 21,282,122 | 131.26 | 0.8220 | 0.8132 | 0.4802 |
+| **`resnet18_pretrained`** | **11,181,642** | **52.35** | **0.9680** | **0.9672** | **0.0936** |
 
 ### Why Did X Happen?
 
-*To be completed after execution: analyze the accuracy jump from `LeNet-5` → `VGG-Mini` → `ResNet-34`, compare pretrained `ResNet-18` convergence speed against from-scratch `ResNet-34`, and inspect persistent confusion pairs (e.g., `AnnualCrop` vs. `PermanentCrop`).*
+- **Why did `resnet18_pretrained` crush every scratch model (`96.80%` vs. `82.73%`) in just 52 seconds?** ImageNet pretraining already encoded crisp edge, texture, and geometric filters; it opened Epoch 1 above **93% validation accuracy** and climbed smoothly to **96.8%**, whereas scratch networks spent most of their 6-epoch budget bootstrapping low-level filters from only 7,000 patches.
+- **Why did `vgg_mini` slightly edge `resnet34_scratch` (`82.73%` vs. `82.20%`)?** With only 6 epochs and 7,000 training images, `vgg_mini` (1.95M params, Dropout, gentler downsampling) converged more steadily than the much larger 21.3M-param `ResNet-34` (which dipped at Epoch 5 before rebounding to `82.2%`). With `FAST_MODE = False` (20 epochs, 18.9k train images), `ResNet-34` has much more room to pull ahead.
+- **Why is `lenet5` (`62.80%`) slightly below the tiny 2-block `baseline_cnn` (`64.07%`)?** `Tanh` + `AvgPool` converges slower than `ReLU` + `MaxPool` over 6 epochs, even with 11× more parameters.
+- **Why does the Grad-CAM overlay look like a smooth horizontal gradient?** On a `64×64` input, `resnet18`'s final conv stage (`layer4`) is downsampled to only `2×2` spatially—upsampling a `2×2` attention map across a uniform `Forest` tile yields a coarse gradient. Hooking `layer2` or `layer3` (or upsampling inputs to `128–224 px`) produces sharper spatial localization.
 
 | Plot / Visual | Why We Used It | How to Interpret It | Key Takeaway |
 | :--- | :--- | :--- | :--- |
-| Sample patch grid per class | Visually verify image clarity, resolution, and label sanity | Distinct textures (water, forest, urban) vs. subtle crop rows reveal task difficulty | *Pending run* |
-| Validation accuracy curves | Compare learning speed and overfitting across architectures | Faster rise and higher plateau reflect better inductive bias & gradient flow | *Pending run* |
-| Normalized confusion matrix | Pinpoint confused land-cover pairs | Off-diagonal mass shows visually ambiguous classes | *Pending run* |
-| Params (log) vs. Test Accuracy | Quantify parameter efficiency (accuracy per million params) | Upper-left points deliver strong accuracy with smaller footprint | *Pending run* |
-| Grad-CAM overlay | Verify model focuses on meaningful spatial regions | Warm (red/yellow) heatmaps should align with target terrain features | *Pending run* |
+| Sample patch grid per class | Visually verify image clarity, resolution, and label sanity | Distinct textures (water, forest, urban) vs. subtle crop rows reveal task difficulty | Balanced counts (`2,000–3,000`/class); linear features (`Highway`, `River`) and textured urban patches stand out clearly |
+| Validation accuracy curves | Compare learning speed and overfitting across architectures | Faster rise and higher plateau reflect better inductive bias & gradient flow | `resnet18_pretrained` starts >92% on Epoch 1; `vgg_mini` & `resnet34_scratch` climb past 82% by Epoch 6; `lenet5`/`baseline` plateau ~63% |
+| Normalized confusion matrix | Pinpoint confused land-cover pairs | Off-diagonal mass shows visually ambiguous classes | 0.91–0.99 recall on every class; tiny residuals are physically plausible (`Permanent ↔ Annual Crop`, `Highway ↔ River` at 4%) |
+| Params (log) vs. Test Accuracy | Quantify parameter efficiency (accuracy per million params) | Upper-left points deliver strong accuracy with smaller footprint | Transfer learning dominates the Pareto frontier: `resnet18_pretrained` beats `resnet34_scratch` by +14.6 pts with half the params |
+| Grad-CAM overlay | Verify model focuses on meaningful spatial regions | Warm (red/yellow) heatmaps should align with target terrain features | Correctly classifies `Forest`; coarse `2×2` `layer4` map highlights the resolution trade-off on 64×64 inputs |
 
 ![EDA Diagnostics](./outputs/01_eda.png)
 
