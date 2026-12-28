@@ -2,7 +2,7 @@
 
 An end-to-end PyTorch study of **Multilayer Perceptrons (MLPs), manual backpropagation verification, weight initialization, activation functions, adaptive optimizers, learning-rate schedules, and modern regularization** on real-world cartographic data.
 Built on the **Forest Covertype** benchmark (**581,012 rows × 54 features, 7 classes**; `FAST_MODE` runs ablations on a stratified 60,000-row slice), with controlled head-to-head ablations and uncertainty estimation via Monte Carlo Dropout.
-**Headline Result:** *Pending execution — run `walkthrough.ipynb` to populate exact Test Accuracy, Macro F1, and MC Dropout calibration from `outputs/metrics.json`.*
+**Headline Result:** **84.16% Test Accuracy | 0.7656 Macro F1** (`regularized_res_mlp`, `FAST_MODE` 60k slice, CUDA) — **+23.3 Macro F1 points** over the linear baseline (`0.5331`), with manual NumPy backprop matching PyTorch autograd to `5.55e-17`.
 
 ## 1. Dataset Card
 
@@ -119,31 +119,38 @@ flowchart LR
 
 ## 6. Experimental Results & Diagnostic Visualizations
 
-> *Placeholder — `walkthrough.ipynb` has not been executed yet. After running, paste exact metrics from `outputs/metrics.json` into the table below and fill in `### Why Did X Happen?`.*
+Executed locally on **NVIDIA GeForce GTX 1650 (CUDA 12.1)** with `FAST_MODE = True` (stratified 60,000-row slice: `42,000 train / 9,000 val / 9,000 test`, `SEED = 42`). Manual NumPy backpropagation matched PyTorch `autograd` to machine precision (`loss: 9.53e-12`, `dW1: 2.08e-17`, `db1: 5.55e-17`, `dW2: 2.78e-17`, `db2: 5.55e-17`), and MC Dropout (`n=20`) yielded mean predicted-class std `0.0660`.
 
 | Model | Test Accuracy | Test Macro F1 | Test Cross-Entropy | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| `baseline_linear` | — | — | — | Single linear boundary baseline |
-| `act_sigmoid_xavier` | — | — | — | Saturating baseline activation |
-| `act_tanh_xavier` | — | — | — | Zero-centered saturating activation |
-| `act_relu_he` | — | — | — | Nonsaturating piecewise linear |
-| `act_gelu_he` | — | — | — | Smooth probabilistic gating |
-| `act_silu_he` | — | — | — | Smooth self-gated activation |
-| `opt_adamw_cosine` | — | — | — | Decoupled decay + cosine schedule |
-| `regularized_res_mlp` | — | — | — | Best regularized residual MLP |
+| `baseline_linear` | 0.7183 | 0.5331 | 0.6506 | Single linear boundary baseline |
+| `act_sigmoid_xavier` | 0.7160 | 0.4231 | 0.6552 | Saturating activation stalled on rare classes |
+| `act_tanh_xavier` | 0.8008 | 0.6850 | 0.4784 | Zero-centered saturating activation |
+| `act_relu_he` | 0.8179 | 0.7150 | 0.4306 | Top activation in no-BN ablation |
+| `act_gelu_he` | 0.8160 | 0.7134 | 0.4338 | Near-tied with ReLU, smooth curve |
+| `act_silu_he` | 0.7959 | 0.6940 | 0.4738 | Slightly slower without BatchNorm |
+| `opt_sgd` | 0.7770 | 0.6147 | 0.5381 | Plain SGD (`lr=0.05`) + BN |
+| `opt_sgd_momentum` | 0.7998 | 0.6947 | 0.4583 | Nesterov momentum (`0.9`) + BN |
+| `opt_rmsprop` | 0.8102 | 0.7310 | 0.4497 | Adaptive per-param scaling + BN |
+| `opt_adam` | 0.8074 | 0.7075 | 0.4431 | Standard Adam (coupled L2) + BN |
+| `opt_adamw_cosine` | 0.8251 | 0.7414 | 0.4105 | Best optimizer: decoupled decay + cosine LR |
+| **`regularized_res_mlp`** | **0.8416** | **0.7656** | 0.4148 | **Residual + BN + Dropout + Max-Norm + Label Smoothing (`0.05`)** |
 
 ### Why Did X Happen?
 
-*To be completed after execution: compare `Sigmoid`/`Tanh` vs. `ReLU`/`GELU`/`SiLU` plateau speeds, contrast `SGD` vs. `AdamW+Cosine` convergence stability, and verify whether MC Dropout yields higher uncertainty on misclassified patches.*
+- **Why did `act_sigmoid_xavier` lose to the linear baseline on Macro F1 (`0.4231` vs. `0.5331`)?** Across 3 hidden layers, `Sigmoid`'s small peak derivative (`0.25`) compounds across the chain rule, starving early layers of signal within 10 epochs so rare classes are poorly separated. Switching to `ReLU`/`GELU` with He init jumped Macro F1 by **+29.2 points**.
+- **Why did `opt_adamw_cosine` beat both `opt_adam` and `opt_sgd_momentum`?** Decoupled weight decay applies uniform shrinkage independent of adaptive gradient magnitude, and cosine annealing settles cleanly into a flatter minimum (`0.4105` val/test CE vs. `0.4431` Adam and `0.5381` plain SGD).
+- **Why did `regularized_res_mlp` raise Macro F1 to `0.7656` despite slightly higher raw CE (`0.4148` vs. `0.4105`)?** Label smoothing (`0.05`) intentionally prevents logits from over-sharpening toward zero loss, trading tiny CE inflation for stronger generalization and rare-class recall (`Class 3` hit `0.767` recall despite only 43 test examples).
+- **Why are `Class 4` (`0.46` recall) and `Class 5` (`0.63` recall) the hardest errors?** In the EDA boxplot, `Class 4` overlaps heavily with dominant `Class 1` elevations (~2,700–3,000 m), while `Class 5` overlaps `Class 2` (~2,200–2,700 m).
 
 | Plot / Visual | Why We Used It | How to Interpret It | Key Takeaway |
 | :--- | :--- | :--- | :--- |
-| Class distribution bar chart | Detect imbalance before choosing metrics or losses | Skewed bars indicate majority classes will dominate unweighted accuracy | *Pending run* |
-| Feature histogram & boxplots | Verify topographic scales and class separability | Separated medians signal strong predictive power; skewed tails justify scaling | *Pending run* |
-| Correlation heatmap | Spot collinear sensor/topographic features | Dark off-diagonal blocks hint at redundant inputs | *Pending run* |
-| Activation & optimizer curves | Compare convergence speed and stability under fixed budgets | Higher, flatter early plateaus mean healthier gradient flow | *Pending run* |
-| Normalized confusion matrix | Reveal class-level errors masked by aggregate accuracy | Bright diagonal = strong recall; off-diagonal clusters = overlapping species | *Pending run* |
-| MC Dropout uncertainty histogram | Check if predictive variance flags mistakes | Incorrect predictions should skew right toward higher std | *Pending run* |
+| Class distribution bar chart | Detect imbalance before choosing metrics or losses | Skewed bars indicate majority classes will dominate unweighted accuracy | Classes 0 & 1 dominate (~85%), confirming Macro F1 is essential |
+| Feature histogram & boxplots | Verify topographic scales and class separability | Separated medians signal strong predictive power; skewed tails justify scaling | Elevation sharply separates Class 6 (~3,350 m) and Class 3 (~2,250 m), while Classes 2 & 5 overlap |
+| Correlation heatmap | Spot collinear sensor/topographic features | Dark off-diagonal blocks hint at redundant inputs | Strong anti-correlation between `Hillshade_9am` and `Hillshade_3pm`; positive link between `Aspect` and `Hillshade_3pm` |
+| Activation & optimizer curves | Compare convergence speed and stability under fixed budgets | Higher, flatter early plateaus mean healthier gradient flow | `sigmoid_xavier` stalls at ~0.42 F1; `relu_he`/`gelu_he` climb past 0.70; `adamw_cosine` leads every epoch |
+| Normalized confusion matrix | Reveal class-level errors masked by aggregate accuracy | Bright diagonal = strong recall; off-diagonal clusters = overlapping species | Strong recall on Classes 0–3 & 6 (0.77–0.89); main leakage is rare Class 4 → 1 (46%) and Class 5 → 2 (26%) |
+| MC Dropout uncertainty histogram | Check if predictive variance flags mistakes | Incorrect predictions should skew right toward higher std | Clear right-shift: correct predictions cluster at 0.01–0.06 std while errors center around 0.07–0.13 std |
 
 ![EDA Diagnostics](./outputs/01_eda.png)
 
