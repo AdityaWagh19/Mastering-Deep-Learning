@@ -1,0 +1,20 @@
+{
+  "dataset": "Monet2Photo (huggan/monet2photo / UC Berkeley CycleGAN mirror)",
+  "fast_mode": true,
+  "seed": 42,
+  "device": "cuda",
+  "mlp_gan": {
+    "final_loss_D": 0.4226,
+    "final_loss_G": 1.1689
+  },
+  "dcgan": {
+    "final_loss_D": 0.3689,
+    "final_loss_G": 5.4842
+  },
+  "cyclegan": {
+    "final_loss_D": 0.4122,
+    "final_loss_G": 6.8152,
+    "final_cycle_l1": 0.4915,
+    "final_identity_l1": 0.2345
+  }
+}
