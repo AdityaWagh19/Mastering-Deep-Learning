@@ -2,7 +2,7 @@
 
 An end-to-end PyTorch time-series forecasting benchmark comparing **Persistence & Linear Lag Baselines → Vanilla RNN → Stacked LSTM → Stacked GRU → Direct Multi-Step Conv1D–BiGRU**, complete with **BPTT gradient-norm diagnostics** and cyclical meteorological feature engineering.
 Trained on the **Jena Climate 2009–2016** dataset (**420,551 rows × 15 columns** at 10-minute intervals, resampled hourly to ~70,091 timesteps) using strictly chronological splits to eliminate future leakage.
-**Headline Result:** *Pending execution — run `walkthrough.ipynb` to populate exact 24-hour MAE/RMSE (°C), multi-step horizon curves, and gradient-norm comparisons from `outputs/metrics.json`.*
+**Headline Result:** **2.1881°C Test MAE** (`vanilla_rnn` at `t+24h`, beating persistence `2.5081°C` and linear `2.3560°C`; `gru_stacked` `2.1951°C`, `lstm_stacked` `2.2126°C`) and **1.7539°C average MAE** across the full **24-hour multi-step horizon** (`conv_bigru_24h`, rising from `~0.81°C` at `t+1h` to `~2.22°C` at `t+24h`).
 
 ## 1. Dataset Card
 
@@ -111,29 +111,32 @@ flowchart LR
 
 ## 6. Experimental Results & Diagnostic Visualizations
 
-> *Placeholder — `walkthrough.ipynb` has not been executed yet. After running, paste exact values from `outputs/metrics.json` and fill in `### Why Did X Happen?`.*
+Executed locally on **NVIDIA GeForce GTX 1650 (CUDA 12.1)** with `FAST_MODE = True` (hourly resampling: `~70,091` rows, chronological `70/15/15` split, `LOOKBACK = 72 h`, `HORIZON = 24 h`, `EPOCHS = 8`, `BATCH_SIZE = 256`, `SEED = 42`).
 
 | Model | Horizon | Test MAE (°C) | Test RMSE (°C) | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| `baseline_persistence` | `t+24h` | — | — | Naive $\hat{T}_{t+24}=T_t$ |
-| `baseline_linear` | `t+24h` | — | — | Linear AR lag regression |
-| `vanilla_rnn` | `t+24h` | — | — | Plain tanh recurrence |
-| `lstm_stacked` | `t+24h` | — | — | 2-layer LSTM + LayerNorm |
-| `gru_stacked` | `t+24h` | — | — | 2-layer GRU + LayerNorm |
-| `conv_bigru_24h` | `t+1…24h` | — | — | Direct multi-step hybrid |
+| `baseline_persistence` | `t+24h` | 2.5081 | 3.2596 | Naive $\hat{T}_{t+24}=T_t$ |
+| `baseline_linear` | `t+24h` | 2.3560 | 2.9956 | Linear AR lag regression |
+| **`vanilla_rnn`** | `t+24h` | **2.1881** | **2.7904** | Plain tanh recurrence (best `t+24h` single-step) |
+| `gru_stacked` | `t+24h` | 2.1951 | 2.7969 | 2-layer GRU + LayerNorm |
+| `lstm_stacked` | `t+24h` | 2.2126 | 2.8236 | 2-layer LSTM + LayerNorm |
+| `conv_bigru_24h` | `t+1…24h` avg | 1.7539 | 2.3013 | Direct multi-step (`~0.81°C` at `1h` → `~2.22°C` at `24h`) |
 
 ### Why Did X Happen?
 
-*To be completed after execution: discuss how `LSTM`/`GRU` compare to `Vanilla RNN` on both °C error and pre-clip gradient norms, whether linear lags remain surprisingly competitive on diurnal cycles, and how `Conv1D-BiGRU` MAE grows across horizons 1h → 24h.*
+- **Why does `conv_bigru_24h` show `1.7539°C` while the other rows sit near `2.2°C`?** That is an important horizon-definition nuance: `conv_bigru_24h` averages error across all **24 horizons (`t+1h` to `t+24h`)**, where short-range `1–6h` predictions (`~0.8–1.5°C` MAE) pull the average down. At the **exact `t+24h` mark** (bottom-right curve), `conv_bigru_24h` reaches **`~2.22°C` MAE**—matching the single-step `RNN/GRU/LSTM` cluster!
+- **Why did `vanilla_rnn` slightly tie/edge `LSTM` and `GRU` on this 72-hour weather run (`2.1881°C` vs. `2.1951°C` / `2.2126°C`)?** With hourly resampling, `T+24h` is dominated by the strong diurnal cycle and recent 1–2 day thermodynamics, so `72` steps with `LayerNorm`/clipping and only 8 epochs doesn't bottleneck `vanilla_rnn` severely; `LSTM` and `GRU` have 3–4× more parameters and typically separate more cleanly on longer sequences (`168h+`), noisier raw 10-minute windows, or longer training (`FAST_MODE = False`).
+- **Why did all recurrent models clearly beat `baseline_persistence` (`2.51°C`) and `baseline_linear` (`2.36°C`)?** Non-linear interactions between pressure drops, humidity, wind vectors, and solar phase let recurrent states anticipate cold fronts rather than echoing yesterday's temperature.
+- **Why are `lstm_stacked` and `gru_stacked` gradient norms larger and smoother than `vanilla_rnn`?** In the BPTT diagnostic panel, gated cells sustain stronger early gradients (`0.93` / `1.21` vs. `0.66` at Epoch 0) and decay smoothly toward `0.38–0.40`, whereas `vanilla_rnn` stays flatter and lower (`0.29–0.48`)—the signature of squashed Jacobian flow across 72 steps.
 
 | Plot / Visual | Why We Used It | How to Interpret It | Key Takeaway |
 | :--- | :--- | :--- | :--- |
-| Multi-year temperature series | Confirm seasonality and absence of missing gaps | Smooth repeating annual waves validate resampling integrity | *Pending run* |
-| 14-day zoomed diurnal cycle | Verify 24h oscillation justifying `LOOKBACK=72h` | Clear daily peaks/troughs motivate cyclical `sin/cos` time features | *Pending run* |
-| Wind velocity histogram | Catch known `-9999` sentinel anomalies before training | Extreme negative tails require clamping/masking | *Pending run* |
-| Sensor correlation heatmap | Understand redundant thermodynamic variables | Strong blocks (T, Tpot, Tdew, VPmax) explain linear-baseline strength | *Pending run* |
-| Val MAE & BPTT gradient norms | Track convergence and gradient health across RNN/LSTM/GRU | Flat/shrinking norms indicate vanishing; spikes indicate clipping events | *Pending run* |
-| 10-day forecast overlay & horizon MAE | Inspect phase lag and multi-step error growth | Closer peak alignment = lower MAE; rising curve reflects forecast uncertainty | *Pending run* |
+| Multi-year temperature series | Confirm seasonality and absence of missing gaps | Smooth repeating annual waves validate resampling integrity | Clean 8-year seasonal sine wave (`-22°C` winters to `+37°C` summers) with no gaps |
+| 14-day zoomed diurnal cycle | Verify 24h oscillation justifying `LOOKBACK=72h` | Clear daily peaks/troughs motivate cyclical `sin/cos` time features | Strong daily oscillation plus multi-day cold snaps (`-23°C` around Jan 7, 2009) |
+| Wind velocity histogram | Catch known `-9999` sentinel anomalies before training | Extreme negative tails require clamping/masking | Right-skewed `0–10 m/s` main mass; sentinel outliers cleanly handled before vector encoding |
+| Sensor correlation heatmap | Understand redundant thermodynamic variables | Strong blocks (`T`, `Tpot`, `Tdew`, `VPmax`) explain linear-baseline strength | Temperature & vapor-pressure features strongly correlate; air density `rho` is strongly anti-correlated |
+| Val MAE & BPTT gradient norms | Track convergence and gradient health across RNN/LSTM/GRU | Flat/shrinking norms indicate vanishing; spikes indicate clipping events | All gated/recurrent models beat persistence (`2.51°C`) by Epoch 1; LSTM/GRU maintain healthier gradient norms than vanilla RNN |
+| 10-day forecast overlay & horizon MAE | Inspect phase lag and multi-step error growth | Closer peak alignment = lower MAE; rising curve reflects forecast uncertainty | Captures diurnal timing accurately with slight amplitude damping; direct multi-step MAE rises smoothly `~0.81°C` (`1h`) → `~2.22°C` (`24h`) |
 
 ![EDA Diagnostics](./outputs/01_eda.png)
 
