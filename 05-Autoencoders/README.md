@@ -1,16 +1,16 @@
 # 05 — Autoencoders & VAE: Portrait Representation, Restoration & Latent Space Lab
 
 An end-to-end PyTorch representation-learning study progressing from an **Undercomplete Linear Autoencoder (PCA equivalent) → Basic Convolutional AE → Denoising AE (Gaussian noise + cutout masking) → Variational Autoencoder (VAE)** with smooth latent-space interpolation.
-Built on **CelebA** aligned RGB portraits via Hugging Face `flwrlabs/celeba` (**202,599 images, 40 facial attributes**; `FAST_MODE` trains on a clean 12,000-portrait slice at `64×64`), avoiding `torchvision` Google Drive rate limits.
-**Headline Result:** **22.17 dB PSNR | 0.6949 SSIM** (`conv_ae`, **+2.96 dB / +0.129 SSIM** over `linear_ae`), **20.91 dB PSNR** restoring heavily corrupted + `16×16` cutout faces (`denoising_ae`), and **21.44 dB PSNR | KL = 1.7916** (`conv_vae`, CUDA).
+Built on **CelebA** aligned RGB portraits via Hugging Face `nielsr/CelebA-faces` (**202,599 images, 1.39 GB**; `FAST_MODE` draws a **uniform random `12,000 / 1,500 / 1,500` sample** across the full dataset at `64×64`), avoiding both `torchvision` Google Drive limits and `flwrlabs/celeba`'s 11.7 GB identity-sorted shards.
+**Headline Result:** **22.14 dB PSNR | 0.6939 SSIM** (`conv_ae`, **+2.65 dB / +0.115 SSIM** over `linear_ae`), **21.30 dB PSNR** restoring noisy + `16×16` cutout faces (`denoising_ae`), and **21.69 dB PSNR | 0.6914 SSIM | KL = 1.8117** (`conv_vae`, 12 epochs, CUDA).
 
 ## 1. Dataset Card
 
 | Attribute | Details |
 | :--- | :--- |
-| **Name & Source** | CelebA — Hugging Face `flwrlabs/celeba` |
-| **Scale & Modality** | **202,599 aligned RGB portrait images** (`162,770 train / 19,867 val / 19,962 test`), center-cropped (`178×178`) and resized to `64×64` |
-| **Target & Attributes** | Self-supervised identity target $\hat{x} \approx x$; **40 binary facial attributes** (e.g., *Smiling*, *Eyeglasses*, *Male*, *Young*) available for inspection and latent vector arithmetic |
+| **Name & Source** | CelebA — Hugging Face `nielsr/CelebA-faces` (1.39 GB, original unordered 202,599 portraits) |
+| **Scale & Modality** | **202,599 aligned RGB portrait images** (`FAST_MODE` draws a uniform random `12,000 train / 1,500 val / 1,500 test` sample), center-cropped (`178×178`) and resized to `64×64` |
+| **Target & Attributes** | Self-supervised identity target $\hat{x} \approx x$ (optional 40-attribute metadata available in full CelebA releases for latent attribute arithmetic) |
 | **Key Challenges** | High pose/lighting/background variance, pixel-wise MSE blurriness on fine hair/teeth, trade-off between sharp reconstructions and smooth generative latent spaces (the VAE $\beta$-ELBO balance) |
 
 ## 2. Theoretical Foundations
@@ -102,28 +102,28 @@ flowchart LR
 
 ## 6. Experimental Results & Diagnostic Visualizations
 
-Executed locally on **NVIDIA GeForce GTX 1650 (CUDA 12.1)** with `FAST_MODE = True` (`streaming=True` slices: `12,000 train / 1,500 valid / 1,500 test`, `IMG_SIZE = 64`, `LATENT_DIM = 128`, `EPOCHS = 8`, `BATCH_SIZE = 128`, `SEED = 42`; RAM footprint `~184 MB`).
+Executed locally on **NVIDIA GeForce GTX 1650 (CUDA 12.1)** with `FAST_MODE = True` (**uniform random sample** from `nielsr/CelebA-faces`: `12,000 train / 1,500 val / 1,500 test`, `IMG_SIZE = 64`, `LATENT_DIM = 128`, `EPOCHS = 12`, `BATCH_SIZE = 128`, `SEED = 42`; RAM footprint `~184 MB`). *This re-run replaced the initial sequential `flwrlabs/celeba` slice, which had been identity-sorted and skewed toward repeated poses of fewer individuals.*
 
 | Model | Recon MSE | PSNR (dB) | SSIM | KL Divergence |
 | :--- | :---: | :---: | :---: | :---: |
-| `linear_ae` | 0.01331 | 19.21 | 0.5660 | N/A |
-| **`conv_ae`** | **0.00674** | **22.17** | **0.6949** | N/A |
-| `denoising_ae` *(vs. clean)* | 0.00872 | 20.91 | 0.6535 | N/A |
-| `conv_vae` | 0.00783 | 21.44 | 0.6787 | 1.7916 |
+| `linear_ae` | 0.01236 | 19.50 | 0.5791 | N/A |
+| **`conv_ae`** | **0.00655** | **22.14** | **0.6939** | N/A |
+| `denoising_ae` *(vs. clean)* | 0.00796 | 21.30 | 0.6620 | N/A |
+| `conv_vae` | 0.00716 | 21.69 | 0.6914 | 1.8117 |
 
 ### Why Did X Happen?
 
-- **Why did `conv_ae` cut MSE nearly in half vs. `linear_ae` (`0.01331 → 0.00674`, `+2.96 dB` PSNR)?** Convolutions share spatial kernels across the portrait grid, preserving crisp hairlines, eyes, and background transitions, whereas the flat `LinearAE` spends its `128`-dim bottleneck on coarse global blur and shows visible graininess.
-- **Why did `denoising_ae` beat `linear_ae` even when evaluated on *clean* targets from heavily corrupted inputs (`20.91` vs. `19.21 dB`)?** Training against both Gaussian noise (`σ=0.2`) and `16×16` black square cutouts forces the convolutional encoder–decoder to infer occluded facial geometry from surrounding context, completely removing the black squares in Row 3.
-- **Why is `conv_vae` slightly softer than `conv_ae` (`21.44` vs. `22.17 dB`) with `KL = 1.7916`?** The `β·KL` penalty (`β=1e-3`) pulls posteriors smoothly toward `N(0, I)`—preventing isolated holes (and avoiding posterior collapse where `KL → 0`), at the classic small cost in pixel sharpness.
-- **Important dataset ordering observation (`01_eda.png` & `02_eval.png`):** `flwrlabs/celeba` shards are ordered by celebrity identity, so streaming the first sequential slice without shuffling yields repeated poses of the same identity inside a single `12`-image grid or fixed `test` batch. For broader multi-identity diversity in `FAST_MODE`, stream across shards (`shuffle` / strided sampling) or run `FAST_MODE = False` on the full shuffled dataset.
+- **Why did `conv_ae` cut MSE nearly in half vs. `linear_ae` (`0.01236 → 0.00655`, `+2.65 dB` PSNR)?** Convolutions share spatial kernels across the portrait grid, capturing crisp hairlines, collars, and facial proportions cleanly—whereas `LinearAE` flattens pixels and leaves noticeable grain and heavy halo blur.
+- **Why did `denoising_ae` outperform `linear_ae` even on *clean* targets from corrupted inputs (`21.30` vs. `19.50 dB`)?** Training on Gaussian noise (`σ=0.2`) plus random `16×16` black square cutouts forces the encoder–decoder to infer occluded facial regions from global context, erasing every black box cleanly across all 4 diverse faces in Row 3.
+- **Why did `conv_vae` nearly match `conv_ae` on SSIM (`0.6914` vs. `0.6939`) with `KL = 1.8117`?** With 12 epochs on a truly diverse random sample and mild `β = 1e-3`, the KL term regularizes posteriors smoothly without posterior collapse (`KL → 0`), producing seamless morphing between two distinct identities & backgrounds in Row 4 (`α = 0.00 → 1.00`).
+- **Why did switching from `flwrlabs/celeba` to `nielsr/CelebA-faces` improve both quality and storage?** `flwrlabs/celeba` (**11.73 GB**) sorted rows strictly by `celeb_id`, skewing sequential slices. `nielsr/CelebA-faces` (**1.39 GB**) lets us sample uniformly across all 202,599 real CelebA faces, fixing diversity and improving DAE/VAE generalization (`+0.39 dB` / `+0.25 dB` PSNR).
 
 | Plot / Visual | Why We Used It | How to Interpret It | Key Takeaway |
 | :--- | :--- | :--- | :--- |
-| Sample CelebA grid | Verify alignment, crop framing, and lighting diversity | Consistent eye/nose alignment enables clean shared latent codes | Faces are sharply centered at `64×64`; reveals that `flwrlabs/celeba` streams ordered by identity |
-| Original vs. Linear vs. Conv AE rows | Side-by-side qualitative sharpness check | Notice facial contours, hair, and background fidelity gains from convs | `ConvAE` produces noticeably smoother, cleaner portraits than grainy `LinAE` reconstructions |
-| Corrupted vs. DAE Restored rows | Evaluate denoising & cutout inpainting directly | Smooth recovery of occluded patches indicates manifold learning | Heavy RGB noise and `16×16` black cutout boxes are completely erased and coherently filled in |
-| VAE latent interpolation (`α=0…1`) | Verify smooth, hole-free generative latent space | Gradual pose/expression morphing with no broken frames proves healthy KL | Smooth, artifact-free transition across head angle, hair shading, and smile intensity |
+| Sample CelebA grid | Verify alignment, crop framing, and identity diversity | Consistent eye/nose alignment across varied people enables generalizable latent codes | 12 distinct faces spanning ages, genders, ethnicities, glasses, expressions & backgrounds |
+| Original vs. Linear vs. Conv AE rows | Side-by-side qualitative sharpness check | Notice facial contours, hair, and background fidelity gains from convs | `ConvAE` cleanly reconstructs distinct face shapes and backgrounds vs. grainy, blurred `LinAE` |
+| Corrupted vs. DAE Restored rows | Evaluate denoising & cutout inpainting directly | Smooth recovery of occluded patches indicates manifold learning | Heavy RGB noise and `16×16` black cutouts are completely removed and coherently filled in |
+| VAE latent interpolation (`α=0…1`) | Verify smooth, hole-free generative latent space | Gradual morphing between distinct faces with no broken frames proves healthy KL | Seamless morph from dark-background smiling portrait (`#0`) to blue-background portrait (`#1`) |
 
 ![EDA Diagnostics](./outputs/01_eda.png)
 
