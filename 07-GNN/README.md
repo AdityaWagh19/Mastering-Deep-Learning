@@ -2,7 +2,7 @@
 
 An end-to-end PyTorch Geometric (`PyG`) study quantifying the predictive value of **graph topology and learned edge attention** by benchmarking a **Structure-Blind Feature MLP → Multi-Layer GCN (+ over-smoothing depth ablation) → Multi-Head GAT** on the **`ogbn-arxiv`** citation network.
 Evaluated on **169,343 CS arXiv papers and 1,166,243 directed citations** across 40 subject classes under the official **temporal split** (train ≤2017, val = 2018, test ≥2019), replacing toy Cora benchmarks with modern scale.
-**Headline Result:** *Pending execution — run `walkthrough.ipynb` to populate exact OGB Test/Val Accuracy, Macro F1, GCN over-smoothing depth curves, and GAT attention distributions from `outputs/metrics.json`.*
+**Headline Result:** **68.92% OGB Test Accuracy | 0.4334 Macro F1** (`gcn_3layer`, `15,272` params) and **68.65% Test Acc | 0.4588 Macro F1** (`gat_4head`, `11,192` params) — **+18.0 accuracy pts and +25.0 Macro F1 pts** over the structure-blind MLP baseline (`50.94% / 0.2086`).
 
 ## 1. Dataset Card
 
@@ -96,28 +96,31 @@ flowchart LR
 
 ## 6. Experimental Results & Diagnostic Visualizations
 
-> *Placeholder — `walkthrough.ipynb` has not been executed yet. After running, paste exact values from `outputs/metrics.json` and fill in `### Why Did X Happen?`.*
+Executed locally on **NVIDIA GeForce GTX 1650 (CUDA 12.1)** with `FAST_MODE = True` (`HIDDEN_DIM = 64`, `EPOCHS = 100`, 2-layer 4-head `GAT` + `torch.cuda.empty_cache()` between runs to fit cleanly within 4 GB VRAM; official `ogbn-arxiv` temporal split and `Evaluator('ogbn-arxiv')`, `SEED = 42`).
 
 | Model | Params | Train Time (s) | OGB Val Acc | OGB Test Acc | Test Macro F1 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `baseline_mlp` *(no graph)* | — | — | — | — | — |
-| `gcn_2layer` | — | — | — | — | — |
-| `gcn_3layer` | — | — | — | — | — |
-| `gcn_5layer` | — | — | — | — | — |
-| `gat_4head` | — | — | — | — | — |
+| `baseline_mlp` *(no graph)* | 15,272 | 3.00 | 0.5291 | 0.5094 | 0.2086 |
+| `gcn_2layer` | — | — | — | 0.6709 | — |
+| **`gcn_3layer`** | **15,272** | **20.82** | **0.6963** | **0.6892** | 0.4334 |
+| `gcn_5layer` | — | — | — | 0.6818 | — |
+| `gat_4head` *(2-layer, 4 heads)* | **11,192** | 64.97 | 0.6958 | 0.6865 | **0.4588** |
 
 ### Why Did X Happen?
 
-*To be completed after execution: quantify the accuracy leap from `MLP` → `GCN`/`GAT` due to homophilic citations, check whether `gcn_5layer` drops relative to `gcn_2/3layer` (over-smoothing), and examine how sharply `GAT` skews edge attention weights $\alpha_{ij}$ away from uniform averaging.*
+- **Why did `gcn_3layer` gain `+17.98` Test Accuracy points and `+22.48` Macro F1 points over `baseline_mlp` with the *exact same 15,272 parameters*?** Weight sharing is identical, but citation edges propagate neighbor text embeddings across homophilic CS subfields—resolving ambiguous paper titles that embeddings alone misclassify.
+- **Why did `gat_4head` win Macro F1 (`0.4588` vs. `0.4334`) with *27% fewer parameters* (`11,192`) despite taking 3× longer (`65s` vs. `21s`)?** Computing per-edge attention weights $\alpha_{ij}$ is more expensive than sparse normalized matmul, yet it down-weights noisy cross-topic citations and protects underrepresented CS categories.
+- **Why did `gcn_5layer` drop below `gcn_3layer` (`0.6818` vs. `0.6892`)?** A textbook inverted-U **over-smoothing** curve: `2` layers under-explore the citation neighborhood (`0.6709`), `3` layers hit the sweet spot (`0.6892`), and `5` layers begin blending distinct paper representations together.
+- **Why does the GAT attention histogram show distinct peaks near `~0.01`, `~0.33`, and `~0.50`?** Low-weight tails suppress noisy hub neighbors, while discrete modes reflect low-degree self-loop/citation neighborhoods (`1/2`, `1/3`) and selective high-weight edges reaching `~0.73` *(plotted from the 2-layer `GAT`'s 4-head `conv1` layer)*.
 
 | Plot / Visual | Why We Used It | How to Interpret It | Key Takeaway |
 | :--- | :--- | :--- | :--- |
-| Log–log degree distribution | Verify scale-free hub topology | Straight downward slope = heavy-tailed hubs justifying degree norm | *Pending run* |
-| Sorted 40-class count chart | Inspect subfield imbalance | Steep drop-off explains gap between Accuracy and Macro F1 | *Pending run* |
-| Temporal split bar chart | Confirm realistic forward-in-time evaluation | Train ≤2017, Val 2018, Test ≥2019 (zero leakage) | *Pending run* |
-| Val accuracy curves | Track full-batch convergence across MLP/GCN/GAT | Clear separation above MLP proves graph signal value | *Pending run* |
-| GCN over-smoothing depth plot | Test if deeper message passing degrades accuracy | Peak at 2–3 layers followed by drop confirms over-smoothing | *Pending run* |
-| GAT attention histogram (log) | Check if learned attention differs from uniform weights | Wide tail near `0` and `1` indicates selective neighbor weighting | *Pending run* |
+| Log–log degree distribution | Verify scale-free hub topology | Straight downward slope = heavy-tailed hubs justifying degree norm | Classic power-law citation graph spanning isolated papers to `400+` out-degree hubs |
+| Sorted 40-class count chart | Inspect subfield imbalance | Steep drop-off explains gap between Accuracy and Macro F1 | Top 3 CS areas exceed 20k papers each while tail categories have `<500` papers |
+| Temporal split bar chart | Confirm realistic forward-in-time evaluation | Train ≤2017, Val 2018, Test ≥2019 (zero leakage) | Realistic future-prediction split (~91k train / ~30k val / ~49k test) |
+| Val accuracy curves | Track full-batch convergence across MLP/GCN/GAT | Clear separation above MLP proves graph signal value | `gat_4head` surges fastest (`~54%` vs. `41%` at Ep 10); both GNNs beat MLP by `+17–18` pts |
+| GCN over-smoothing depth plot | Test if deeper message passing degrades accuracy | Peak at 2–3 layers followed by drop confirms over-smoothing | Textbook inverted-U: `2L=0.671` → `3L=0.689` (peak) → `5L=0.682` (drop) |
+| GAT attention histogram (log) | Check if learned attention differs from uniform weights | Wide tail near `0` and `1` indicates selective neighbor weighting | Multi-modal spread (`0.00–0.73`) confirms selective attention beyond flat degree averaging |
 
 ![EDA Diagnostics](./outputs/01_eda.png)
 

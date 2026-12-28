@@ -1,0 +1,38 @@
+{
+  "dataset": "ogbn-arxiv (OGB / PyG)",
+  "fast_mode": true,
+  "seed": 42,
+  "device": "cuda",
+  "best_model": "gcn_3layer",
+  "gcn_depth_ablation": {
+    "2": 0.6709,
+    "3": 0.6892,
+    "5": 0.6818
+  },
+  "models": {
+    "baseline_mlp": {
+      "train_acc": 0.5215469370251042,
+      "valid_acc": 0.5291117151582267,
+      "test_acc": 0.5093718494743122,
+      "test_macro_f1": 0.20859149747055278,
+      "train_sec": 3.0,
+      "params": 15272
+    },
+    "gcn_3layer": {
+      "train_acc": 0.7016087353338978,
+      "valid_acc": 0.6962649753347427,
+      "test_acc": 0.6891755652943234,
+      "test_macro_f1": 0.43341503312593144,
+      "train_sec": 20.82,
+      "params": 15272
+    },
+    "gat_4head": {
+      "train_acc": 0.6999593142806875,
+      "valid_acc": 0.695761602738347,
+      "test_acc": 0.6865214081435302,
+      "test_macro_f1": 0.4587591616126498,
+      "train_sec": 64.97,
+      "params": 11192
+    }
+  }
+}
