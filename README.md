@@ -1,3 +1,5 @@
+# Mastering-Deep-Learning
+
 <p align="center"><img src="./readme.jpg" alt="Mastering Deep Learning" width="100%" /></p>
 
 I built this repository to learn core deep learning concepts from the ground up by implementing, training, and debugging real end-to-end PyTorch projects—no toy clichés, just self-contained notebooks covering theory, ablations, diagnostics, and honest results. Every module runs cleanly both locally and in Google Colab, complete with visualizations and interview-ready notes.
